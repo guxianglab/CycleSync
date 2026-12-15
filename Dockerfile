@@ -40,16 +40,18 @@ RUN if [ -n "$PIP_INDEX" ]; then \
     fi ; \
     pip3 install --break-system-packages --no-cache-dir $PIP_EXTRA \
         DrissionPage>=4.0.0 \
-        requests>=2.25.0 \
-        bs4>=0.0.1 \
-        beautifulsoup4 \
-        garmin-fit-sdk>=21.0.0
+        requests>=2.25.0
 
 # 复制程序文件
+COPY pyproject.toml /app/
+COPY cyclesync /app/cyclesync
 COPY SyncOnelapToXoss.py /app/
 COPY incremental_sync_v2.py /app/
 COPY fit_coord_transform.py /app/
 COPY settings.ini.example /app/
+COPY SKILL.md /app/
+
+RUN pip3 install --break-system-packages --no-cache-dir --no-deps -e /app
 
 # 复制启动脚本
 COPY entrypoint.sh /entrypoint.sh

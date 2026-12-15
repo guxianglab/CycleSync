@@ -38,6 +38,7 @@ incremental_test/
 
 # 测试脚本（开发调试用的）
 test_*.py
+!tests/test_*.py
 analyze_*.py
 *_test.py
 *_analysis.md

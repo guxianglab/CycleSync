@@ -1,111 +1,91 @@
 # CLAUDE.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+This file provides guidance to Claude Code (claude.ai/code) and other AI coding agents when working with this repository.
 
 ## Project overview
 
-A Python tool that downloads cycling workout data from OneLap (顽鹿) and syncs it to multiple platforms: XOSS (行者), Giant (捷安特骑行), iGPSport, Garmin Connect China, and Strava. It also supports reverse incremental sync from iGPSport back to OneLap.
+**CycleSync** is an AI-callable Python CLI, stdio MCP server, and multi-platform cycling workout sync toolkit. It downloads cycling workouts from OneLap (顽鹿) and syncs them to XOSS (行者), Giant (捷安特骑行), iGPSport, Garmin Connect China, and Strava, and also supports reverse incremental sync from iGPSport back to OneLap.
 
 ## Commands
 
 ```bash
-# Install dependencies
-pip install -r requirements.txt
+# Install package & runtime dependencies
+pip install -e .
 
-# Run the full sync pipeline
-python SyncOnelapToXoss.py
+# Run automated unit tests (stdlib unittest, no extra test deps required)
+python3 -m unittest discover -s tests -v
 
-# Strava OAuth first-time authorization
-python SyncOnelapToXoss.py --strava-auth
+# AI-callable CLI (always prefer --json --non-interactive for agent invocations)
+cyclesync doctor --json
+cyclesync status --json
+cyclesync schema
+cyclesync config validate --json
+cyclesync sync --dry-run --json
+cyclesync sync --targets strava --since 2026-07-01 --json
+cyclesync download --since 2026-07-01 --json
+cyclesync upload --targets strava ./downloads/ride.fit --json
+cyclesync reverse-sync --dry-run --json
+cyclesync strava test --json
+cyclesync fit transform ./ride.fit --output ./ride_wgs84.fit --json
 
-# Test Strava token validity
-python SyncOnelapToXoss.py --strava-test
+# Start stdio JSON-RPC 2.0 MCP server
+cyclesync mcp
 
-# Test upload a single FIT file to Strava
-python SyncOnelapToXoss.py --strava-upload-test /path/to/file.fit
+# Backward-compatible legacy invocations
+python3 SyncOnelapToXoss.py
+python3 SyncOnelapToXoss.py --strava-auth
+python3 SyncOnelapToXoss.py --strava-test
+python3 SyncOnelapToXoss.py --strava-upload-test /path/to/file.fit
 
-# Build Windows single-file executable
-pyinstaller -F SyncOnelapToXoss.py --name SyncOnelapToXoss --noconfirm
+# Build Windows/Linux single-file executable
+pyinstaller -F SyncOnelapToXoss.py --name SyncOnelapToXoss --collect-submodules cyclesync --noconfirm
 ```
-
-There are no automated tests in this repository. Test scripts (`test_*.py`, `analyze_*.py`, `*_test.py`) are gitignored and used for ad-hoc debugging.
 
 ## Architecture
 
-### Entry point and code organization
+### Package layout (`cyclesync/`)
 
-[SyncOnelapToXoss.py](SyncOnelapToXoss.py) (~3600 lines) is the **monolithic main script**. It contains all configuration loading, platform-specific login flows, API clients, and the 10-step sync pipeline inline at module level (no `main()` function wrapper — code after the function definitions runs directly at import time). The script is structured as:
+- `cyclesync/cli.py` & `cyclesync/__main__.py` — `cyclesync` CLI entrypoint (`argparse`, stdlib-only). Supports global flags (`--json`, `--non-interactive`, `--config`, `--headless`/`--no-headless`, `--log-level`) before or after subcommands.
+- `cyclesync/schema.py` — Machine-readable CLI & error-code schema (`cyclesync schema` / `cyclesync --schema`).
+- `cyclesync/mcp_server.py` — Zero-dependency stdio JSON-RPC 2.0 MCP server (`cyclesync mcp` / `cyclesync-mcp`) exposing 12 tools.
+- `cyclesync/errors.py` & `cyclesync/output.py` — Structured [`ErrorCode`](cyclesync/errors.py) enum, exit-code map, JSON response envelope (`{ok, command, data, error, meta}`), and stderr-only logging.
+- `cyclesync/config.py` — Typed `AppConfig`, INI load/save/init/validate, and automatic secret masking.
+- `cyclesync/state.py` — Persistence for `onelap_download_state.json` and `strava_upload_state.json`.
+- `cyclesync/browser.py` — DrissionPage `ChromiumPage` lifecycle context manager with lazy import.
+- `cyclesync/transform/fit_coord.py` — Pure-stdlib in-place FIT binary coordinate patcher (GCJ-02 → WGS84) with FIT CRC-16 recalculation (no `garmin-fit-sdk` required).
+- `cyclesync/platforms/` — Per-platform adapters:
+  - `common.py` — Retry session, batching, datetime extraction, and stdlib `html.parser` text extraction (no `bs4` required).
+  - `onelap.py` — Single source of truth for OneLap MD5 API signing, browser login, paginated listing, `.part`-protected FIT download, and `OneLapClient` direct upload.
+  - `xoss.py` — XOSS browser login, stdlib `HTMLParser` latest-activity parser, and batched upload.
+  - `giant.py` — Giant browser login, latest-activity parsing, and upload.
+  - `igpsport.py` — iGPSport browser login/upload + `IGPSportClient` pure REST API client.
+  - `garmin.py` — Garmin Connect China SSO login, `usageIndicators` interception, and chronological upload.
+  - `strava.py` — Strava OAuth 2.0, token auto-refresh, duplicate handling, and pre-upload GCJ-02 → WGS84 conversion.
+- `cyclesync/sync/` — Pipeline orchestrators:
+  - `forward.py` — `run_forward_sync`, `run_download`, `run_upload` (benchmark priority chain: XOSS → iGPSport → Giant → Garmin → Strava).
+  - `reverse.py` — `IncrementalSync` and `run_reverse_sync` (iGPSport → OneLap).
+  - `diagnostics.py` — `collect_status` and `run_doctor`.
 
-1. **Module-level imports and constants** (lines 1–60)
-2. **Config loading** via `configparser` from `settings.ini`, with fallback to hardcoded defaults (lines 66–229)
-3. **Function definitions** — ~50 helper functions grouped by platform/responsibility (lines 248–3060)
-4. **Inline execution flow** — steps 1–10 run sequentially at module level (lines 3053–3617), wrapped in a `try/finally` that ensures the browser tab and HTTP session are closed
+### Backward-compatible root wrappers
 
-[incremental_sync_v2.py](incremental_sync_v2.py) (~970 lines) is a **separate, self-contained module** for iGPSport → OneLap reverse sync. It defines two client classes and a coordinator:
+- `SyncOnelapToXoss.py` — Thin wrapper over `cyclesync.cli.run_cli` preserving default full sync and legacy `--strava-*` flags.
+- `incremental_sync_v2.py` — Thin wrapper re-exporting `IncrementalSync`, `IGPSportClient`, `OneLapClient`, and signing helpers.
+- `fit_coord_transform.py` — Thin wrapper re-exporting from `cyclesync.transform.fit_coord`.
 
-- `IGPSportClient` — pure HTTP API client for iGPSport (login via REST, paginated activity listing, file download)
-- `OneLapClient` — uses the OneLap signed API (same signature scheme as the main script) for listing and uploading FIT files
-- `IncrementalSync` — orchestrates the reverse sync: compares iGPSport activities against OneLap's latest timestamp, downloads incremental files, and uploads them via OneLap's upload API
+### AI Agent integration
 
-### 10-step sync pipeline (main script)
+See [SKILL.md](SKILL.md) for the full agent invocation contract, error recovery table, and MCP client configuration.
 
-The main sync runs these steps sequentially:
+### Dependencies
 
-1. **OneLap login** — browser-based login via DrissionPage (ChromiumPage), extracts `token` and cookies from the logged-in tab
-2. **Baseline determination** — checks downstream platforms in priority order (XOSS → iGPSport → Giant → Garmin → Strava) to find the latest synced activity timestamp; this becomes the pagination stop marker for OneLap downloads
-3. **FIT file download** — calls OneLap's signed paginated list API (`/api/otm/ride_record/list`), fetches detail for each record, downloads FIT via `/api/otm/ride_record/analysis/fit_content/{key}`, tracks completed downloads in `onelap_download_state.json`
-4. **Upload to XOSS** — browser automation to XOSS file upload page
-5. **Upload to Giant** — browser automation to Giant upload page
-6. **Upload to iGPSport** — browser automation to iGPSport import page (file input + confirm button)
-7. **Upload to Garmin Connect** — browser automation to `connect.garmin.cn/app/import-data`, handles CAPTCHA/2FA by allowing manual intervention
-8. **Upload to Strava** — pure REST API upload via OAuth 2.0 tokens, with duplicate detection
-9. **Verification** — checks latest activity times on XOSS/iGPSport/Garmin to confirm sync
-10. **Reverse sync (iGPSport → OneLap)** — delegates to `IncrementalSync` from `incremental_sync_v2.py`
+Only **2** runtime third-party dependencies (both lazy-imported so `status`, `doctor`, `config`, `fit`, `schema`, and `mcp` run on bare Python 3.8+):
 
-### OneLap API signing
+- **DrissionPage** (`>=4.0.0`) — Chromium browser automation for browser-based platforms.
+- **requests** (`>=2.25.0`) — HTTP client with retry adapter for OneLap and Strava APIs.
 
-The OneLap API uses a custom signature scheme. Key constants:
+### Packaging, Docker, and gitignore
 
-- Sign key: `fe9f8382418fcdeb136461cac6acae7b` (hardcoded in both scripts)
-- Signing algorithm: `MD5(path + sorted query params + body JSON + signKey)`, communicated via `X-Sign` header
-- Authentication: Bearer token obtained from browser cookies after login, sent as `X-Access-Token` header
-
-Both `SyncOnelapToXoss.py` and `incremental_sync_v2.py` contain independent implementations of the signing functions (`rand_nonce`, `replace_empty_with_none`, `process_sign_params`, `generate_onelap_sign_headers`).
-
-### Browser automation
-
-The tool uses **DrissionPage** (not Selenium) to control a Chromium browser. The browser tab (`ChromiumPage`) is created once at startup and shared across all browser-based platform interactions. This means:
-
-- The same `tab` object is passed to all `login_*_browser()` and `upload_files_to_*()` functions
-- Platform HTML parsing uses a mix of DrissionPage's element selectors and BeautifulSoup
-- Login flows include fallback selectors for UI variations (e.g., multiple selectors for login buttons, waiting strategies that check URL changes, DOM elements, and page titles)
-
-### Configuration
-
-`settings.ini` is the single config file, loaded from the script/program directory (not CWD). Template: `settings.ini.example`. Sections:
-
-- `[app]` — log level, headless mode toggle
-- `[onelap]`, `[xoss]`, `[giant]`, `[igpsport]`, `[garmin]` — per-platform credentials and `enable_sync` flags
-- `[strava]` — OAuth 2.0 credentials (auto-written after first authorization)
-- `[sync]` — storage directory, file format whitelist, max file size, batch size, `onelap_full_sync` flag
-- `[igpsport_to_onelap]` — reverse sync toggle, mode (`auto`/`full`), strategy
-
-### Packaging
-
-GitHub Actions ([.github/workflows/build-release.yml](.github/workflows/build-release.yml)) builds Windows and Linux single-file executables via PyInstaller on push to `main`, `release-*` branches, or `v*` tags. The `v*` tag trigger also creates a GitHub Release.
-
-### Docker
-
-[Dockerfile](Dockerfile) provides a `selenium/standalone-chromium`-based image with Python and DrissionPage. It is a minimal container setup — not the primary deployment method.
-
-### Important gitignore patterns
-
-- `settings.local.ini`, `strava_upload_state.json`, `onelap_download_state.json` — contain real credentials/tokens, must not be committed
-- `test_*.py`, `analyze_*.py`, `*_test.py` — ad-hoc test/debug scripts excluded from version control
-- `downloads/`, `download_igps/`, `dist/`, `build/` — generated/transient directories
-
-### Key dependencies
-
-- **DrissionPage** (≥4.0.0) — Chromium browser automation (core runtime dependency)
-- **requests** (≥2.25.0) — HTTP client with retry adapter for API calls
-- **bs4** (BeautifulSoup) — HTML parsing for extracting activity data from platform pages
+- `pyproject.toml` defines `cyclesync` and `cyclesync-mcp` console scripts.
+- `.github/workflows/build-release.yml` builds Windows/Linux single-file executables via PyInstaller (`--collect-submodules cyclesync`) and publishes GitHub Releases on `v*` tags.
+- `Dockerfile` + `docker-compose.yml` + `entrypoint.sh` provide a `selenium/standalone-chromium` + noVNC container with `cyclesync` preinstalled.
+- Sensitive/runtime files (`settings.ini`, `settings.local.ini`, `onelap_download_state.json`, `strava_upload_state.json`, `downloads/`, `incremental_sync/`) are gitignored; formal tests live in `tests/test_*.py`.

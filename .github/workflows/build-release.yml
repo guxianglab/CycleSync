@@ -38,7 +38,7 @@ jobs:
       - name: Build Windows executable
         shell: pwsh
         run: |
-          pyinstaller -F SyncOnelapToXoss.py --name SyncOnelapToXoss --noconfirm
+          pyinstaller -F SyncOnelapToXoss.py --name SyncOnelapToXoss --collect-submodules cyclesync --noconfirm
 
       - name: Prepare package
         shell: pwsh
@@ -93,7 +93,7 @@ jobs:
 
       - name: Build Linux executable
         run: |
-          pyinstaller -F SyncOnelapToXoss.py --name SyncOnelapToXoss --noconfirm
+          pyinstaller -F SyncOnelapToXoss.py --name SyncOnelapToXoss --collect-submodules cyclesync --noconfirm
 
       - name: Prepare package
         run: |

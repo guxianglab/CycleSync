@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cyclesync"
+version = "2.0.0"
+description = "AI-callable CLI and MCP server for syncing cycling workouts between OneLap, XOSS, Giant, iGPSport, Garmin Connect China, and Strava."
+readme = "README.md"
+requires-python = ">=3.8"
+dependencies = [
+    "DrissionPage>=4.0.0",
+    "requests>=2.25.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.0.0",
+]
+
+[project.scripts]
+cyclesync = "cyclesync.cli:main"
+cyclesync-mcp = "cyclesync.mcp_server:main"
+
+[tool.setuptools.packages.find]
+include = ["cyclesync*"]
