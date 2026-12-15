@@ -67,7 +67,7 @@ cyclesync sync
 
 ## CLI 命令速查
 
-全局选项（放在子命令前后均可）：`--config <PATH>`、`--json`、`--non-interactive`、`--headless` / `--no-headless`、`--log-level <LEVEL>`、`--schema`、`--version`。
+全局选项（放在子命令前后均可）：`-c/--config <PATH>`、`--json`（或环境变量 `CYCLESYNC_OUTPUT=json`）、`--non-interactive`（非 TTY 管道下自动启用）、`--headless` / `--no-headless`、`-v/--verbose`、`-q/--quiet`、`--log-level <LEVEL>`、`--schema`、`-V/--version`。
 
 | 命令 | 说明 | 示例 |
 | :--- | :--- | :--- |
@@ -122,7 +122,14 @@ cyclesync sync
 
 ## 配置说明
 
-配置文件默认为当前目录或程序目录下的 `settings.ini`（可通过 `--config` 或环境变量 `CYCLESYNC_CONFIG` 指定），模板见 [settings.ini.example](./settings.ini.example)。
+配置文件查找遵循标准 **XDG Base Directory** 优先级（配置模板见 [settings.ini.example](./settings.ini.example)）：
+
+1. 显式参数 `-c` / `--config <PATH>`
+2. 环境变量 `CYCLESYNC_CONFIG`
+3. 当前目录下已存在的 `./settings.ini`
+4. 系统标准配置目录：Linux/macOS 为 `~/.config/cyclesync/settings.ini`（尊重 `$XDG_CONFIG_HOME`），Windows 为 `%APPDATA%\cyclesync\settings.ini`
+
+采用默认 XDG 目录时，状态文件自动存放于 `~/.local/state/cyclesync/`，下载目录默认存放于 `~/.local/share/cyclesync/downloads/`，全局安装后可在任意目录直接调用而不污染安装目录。
 
 ### 增量同步基准优先级
 

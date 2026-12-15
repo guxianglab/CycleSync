@@ -87,16 +87,54 @@ strategy = time_based
 """
 
 
+def get_default_config_dir() -> str:
+    """Return OS-standard user configuration directory (XDG on Unix/macOS, APPDATA on Windows)."""
+    if os.name == "nt":
+        base = os.environ.get("APPDATA") or os.path.join(os.path.expanduser("~"), "AppData", "Roaming")
+        return os.path.join(base, "cyclesync")
+    base = os.environ.get("XDG_CONFIG_HOME", "").strip() or os.path.join(os.path.expanduser("~"), ".config")
+    return os.path.join(base, "cyclesync")
+
+
+def get_default_state_dir() -> str:
+    """Return OS-standard user state directory (XDG_STATE_HOME on Unix/macOS, LOCALAPPDATA on Windows)."""
+    env_override = os.environ.get("CYCLESYNC_STATE_DIR", "").strip()
+    if env_override:
+        return os.path.abspath(env_override)
+    if os.name == "nt":
+        base = os.environ.get("LOCALAPPDATA") or os.environ.get("APPDATA") or os.path.join(os.path.expanduser("~"), "AppData", "Local")
+        return os.path.join(base, "cyclesync", "state")
+    base = os.environ.get("XDG_STATE_HOME", "").strip() or os.path.join(os.path.expanduser("~"), ".local", "state")
+    return os.path.join(base, "cyclesync")
+
+
+def get_default_data_dir() -> str:
+    """Return OS-standard user data directory (XDG_DATA_HOME on Unix/macOS, LOCALAPPDATA on Windows)."""
+    env_override = os.environ.get("CYCLESYNC_DATA_DIR", "").strip()
+    if env_override:
+        return os.path.abspath(env_override)
+    if os.name == "nt":
+        base = os.environ.get("LOCALAPPDATA") or os.environ.get("APPDATA") or os.path.join(os.path.expanduser("~"), "AppData", "Local")
+        return os.path.join(base, "cyclesync", "data")
+    base = os.environ.get("XDG_DATA_HOME", "").strip() or os.path.join(os.path.expanduser("~"), ".local", "share")
+    return os.path.join(base, "cyclesync")
+
+
 def get_app_dir() -> str:
     """Return runtime base directory: exe directory in frozen mode, repo root otherwise."""
     if getattr(sys, "frozen", False):
         return os.path.dirname(os.path.abspath(sys.executable))
-    # cyclesync/config.py -> repo root is parent of cyclesync/
     return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def resolve_config_path(config_path: Optional[str] = None) -> str:
-    """Resolve settings.ini path from explicit argument, env var, CWD, or app dir."""
+    """Resolve settings.ini path following standard CLI & XDG precedence:
+
+    1. Explicit --config argument
+    2. CYCLESYNC_CONFIG environment variable
+    3. Local ./settings.ini in CWD (only if it already exists)
+    4. Standard XDG config path (~/.config/cyclesync/settings.ini)
+    """
     if config_path:
         return os.path.abspath(config_path)
     env_path = os.environ.get("CYCLESYNC_CONFIG", "").strip()
@@ -105,7 +143,11 @@ def resolve_config_path(config_path: Optional[str] = None) -> str:
     cwd_candidate = os.path.abspath("settings.ini")
     if os.path.exists(cwd_candidate):
         return cwd_candidate
-    return os.path.join(get_app_dir(), "settings.ini")
+    if getattr(sys, "frozen", False):
+        frozen_candidate = os.path.join(get_app_dir(), "settings.ini")
+        if os.path.exists(frozen_candidate):
+            return frozen_candidate
+    return os.path.join(get_default_config_dir(), "settings.ini")
 
 
 def is_configured_credential(value: str) -> bool:
@@ -188,10 +230,23 @@ class AppConfig:
     igpsport_to_onelap_strategy: str = "time_based"
 
     @property
+    def _uses_xdg_layout(self) -> bool:
+        if not self.config_path:
+            return True
+        cfg_dir = os.path.abspath(os.path.dirname(os.path.abspath(self.config_path)))
+        return cfg_dir == os.path.abspath(get_default_config_dir())
+
+    @property
     def base_dir(self) -> str:
         if self.config_path:
             return os.path.dirname(os.path.abspath(self.config_path))
-        return get_app_dir()
+        return get_default_config_dir()
+
+    @property
+    def state_dir(self) -> str:
+        if os.environ.get("CYCLESYNC_STATE_DIR", "").strip() or self._uses_xdg_layout:
+            return get_default_state_dir()
+        return self.base_dir
 
     @property
     def max_file_size_bytes(self) -> int:
@@ -199,16 +254,18 @@ class AppConfig:
 
     @property
     def onelap_download_state_file(self) -> str:
-        return os.path.join(self.base_dir, "onelap_download_state.json")
+        return os.path.join(self.state_dir, "onelap_download_state.json")
 
     @property
     def strava_state_file(self) -> str:
-        return os.path.join(self.base_dir, "strava_upload_state.json")
+        return os.path.join(self.state_dir, "strava_upload_state.json")
 
     @property
     def resolved_storage_dir(self) -> str:
         if os.path.isabs(self.storage_dir):
             return self.storage_dir
+        if self._uses_xdg_layout and self.storage_dir in ("./downloads", "downloads", ""):
+            return os.path.join(get_default_data_dir(), "downloads")
         return os.path.abspath(os.path.join(self.base_dir, self.storage_dir))
 
     def enabled_forward_targets(self) -> List[str]:

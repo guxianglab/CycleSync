@@ -178,7 +178,13 @@ def run_doctor(cfg: AppConfig) -> Dict[str, Any]:
     )
 
     storage_dir = cfg.resolved_storage_dir
-    writable = os.access(storage_dir, os.W_OK) if os.path.exists(storage_dir) else os.access(os.path.dirname(storage_dir) or ".", os.W_OK)
+    probe = storage_dir
+    while probe and not os.path.exists(probe):
+        parent = os.path.dirname(probe)
+        if parent == probe:
+            break
+        probe = parent
+    writable = bool(probe and os.access(probe, os.W_OK))
     checks.append(
         {
             "name": "storage_dir_writable",

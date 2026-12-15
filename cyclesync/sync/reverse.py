@@ -195,6 +195,14 @@ def run_reverse_sync(
     effective_dry_run = dry_run or (cfg.igpsport_to_onelap_mode == "preview" and not full)
     effective_full = full or (cfg.igpsport_to_onelap_mode == "full")
 
+    from cyclesync.config import get_default_data_dir
+
+    default_dl_dir = (
+        os.path.join(get_default_data_dir(), "incremental_sync")
+        if cfg._uses_xdg_layout
+        else os.path.join(cfg.base_dir, "incremental_sync")
+    )
+
     sync_config = {
         "igpsport": {
             "username": cfg.igpsport_username,
@@ -208,7 +216,7 @@ def run_reverse_sync(
             "headless": use_headless,
             "non_interactive": non_interactive,
         },
-        "download_dir": download_dir or os.path.join(cfg.base_dir, "incremental_sync"),
+        "download_dir": download_dir or default_dl_dir,
     }
 
     sync = IncrementalSync(sync_config)

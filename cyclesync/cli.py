@@ -35,11 +35,13 @@ from cyclesync.transform.fit_coord import convert_fit_gcj02_to_wgs84
 def _add_common_options(parser: argparse.ArgumentParser, *, is_subparser: bool = False) -> None:
     """Attach global options to both root parser and subparsers so flag order doesn't matter."""
     default = argparse.SUPPRESS if is_subparser else None
-    parser.add_argument("--config", default=default, help="Path to settings.ini (or set CYCLESYNC_CONFIG)")
-    parser.add_argument("--json", dest="json_mode", action="store_true", default=argparse.SUPPRESS if is_subparser else False, help="Emit structured JSON envelope to stdout")
+    parser.add_argument("-c", "--config", default=default, help="Path to settings.ini (or set CYCLESYNC_CONFIG)")
+    parser.add_argument("--json", dest="json_mode", action="store_true", default=argparse.SUPPRESS if is_subparser else False, help="Emit structured JSON envelope to stdout (or set CYCLESYNC_OUTPUT=json)")
     parser.add_argument("--non-interactive", dest="non_interactive", action="store_true", default=argparse.SUPPRESS if is_subparser else False, help="Never block on stdin or manual browser waits")
     parser.add_argument("--headless", dest="headless", action="store_true", default=argparse.SUPPRESS if is_subparser else None, help="Force headless browser mode")
     parser.add_argument("--no-headless", dest="headless", action="store_false", default=argparse.SUPPRESS if is_subparser else None, help="Force visible browser mode")
+    parser.add_argument("-v", "--verbose", dest="verbose", action="store_true", default=argparse.SUPPRESS if is_subparser else False, help="Enable DEBUG logging to stderr")
+    parser.add_argument("-q", "--quiet", dest="quiet", action="store_true", default=argparse.SUPPRESS if is_subparser else False, help="Suppress non-error logs on stderr")
     parser.add_argument("--log-level", dest="log_level", default=default, choices=["DEBUG", "INFO", "WARNING", "ERROR"], help="Override log level (logs go to stderr)")
 
 
@@ -48,7 +50,7 @@ def build_parser() -> argparse.ArgumentParser:
         prog="cyclesync",
         description="CycleSync: AI-callable CLI & MCP server for multi-platform cycling workout sync.",
     )
-    parser.add_argument("--version", action="version", version=f"cyclesync {__version__}")
+    parser.add_argument("-V", "--version", action="version", version=f"cyclesync {__version__}")
     parser.add_argument("--schema", action="store_true", default=False, help="Print machine-readable CLI schema as JSON and exit")
     _add_common_options(parser, is_subparser=False)
 
@@ -164,14 +166,37 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _is_json_mode(args: argparse.Namespace) -> bool:
+    if getattr(args, "json_mode", False):
+        return True
+    if os.environ.get("CYCLESYNC_OUTPUT", "").strip().lower() == "json":
+        return True
+    return False
+
+
 def _is_non_interactive(args: argparse.Namespace) -> bool:
     if getattr(args, "non_interactive", False):
         return True
     if os.environ.get("CYCLESYNC_NON_INTERACTIVE", "").strip().lower() in ("1", "true", "yes"):
         return True
-    if getattr(args, "json_mode", False):
+    if _is_json_mode(args):
+        return True
+    try:
+        if not sys.stdin.isatty():
+            return True
+    except Exception:
         return True
     return False
+
+
+def _resolve_log_level(args: argparse.Namespace, json_mode: bool) -> str:
+    if getattr(args, "log_level", None):
+        return str(args.log_level)
+    if getattr(args, "verbose", False):
+        return "DEBUG"
+    if getattr(args, "quiet", False):
+        return "ERROR"
+    return "WARNING" if json_mode else "INFO"
 
 
 def _execute_command(args: argparse.Namespace) -> tuple[str, Any]:
@@ -355,18 +380,14 @@ def run_cli(argv: Optional[Sequence[str]] = None) -> int:
         parser.print_help()
         return 0
 
-    json_mode = bool(getattr(args, "json_mode", False)) or args.command == "schema" or bool(args.schema)
-    log_level = getattr(args, "log_level", None) or "INFO"
-    if json_mode and not getattr(args, "log_level", None):
-        log_level = "WARNING"
+    json_mode = _is_json_mode(args) or args.command == "schema" or bool(args.schema)
+    log_level = _resolve_log_level(args, json_mode)
     configure_logging(level=log_level, json_mode=json_mode)
 
     command_label = args.command or ("schema" if args.schema else "cyclesync")
     try:
         command_label, data = _execute_command(args)
-        # For schema command, emit raw schema if user didn't explicitly ask for envelope?
-        # Keep consistent envelope with --json; for `cyclesync schema` without --json print raw schema.
-        if command_label == "schema" and not getattr(args, "json_mode", False):
+        if command_label == "schema" and not _is_json_mode(args):
             import json as _json
 
             sys.stdout.write(_json.dumps(data, ensure_ascii=False, indent=2) + "\n")

@@ -113,6 +113,33 @@ class TestCLIAndMCP(unittest.TestCase):
             body = json.loads(call_resp["result"]["content"][0]["text"])
             self.assertFalse(body["config_exists"])
 
+    def test_short_flags_env_json_and_human_output(self):
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            cfg_path = os.path.join(tmpdir, "settings.ini")
+            # Short flag -c and -q with human-readable output (no --json)
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                code = run_cli(["config", "init", "-c", cfg_path, "-q"])
+            self.assertEqual(code, 0)
+            self.assertIn("Created:", buf.getvalue())
+
+            buf_status = io.StringIO()
+            with redirect_stdout(buf_status):
+                code = run_cli(["status", "-c", cfg_path, "-q"])
+            self.assertEqual(code, 0)
+            out = buf_status.getvalue()
+            self.assertIn("CycleSync v", out)
+            self.assertIn("Config:", out)
+
+            # CYCLESYNC_OUTPUT=json forces JSON output without --json flag
+            with mock.patch.dict(os.environ, {"CYCLESYNC_OUTPUT": "json"}, clear=False):
+                code, res = self._run_cli_json(["status", "-c", cfg_path])
+                self.assertEqual(code, 0)
+                self.assertTrue(res["ok"])
+                self.assertEqual(res["command"], "status")
+
 
 if __name__ == "__main__":
     unittest.main()

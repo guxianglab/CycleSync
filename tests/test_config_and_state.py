@@ -73,6 +73,34 @@ class TestConfigAndState(unittest.TestCase):
             self.assertEqual(reloaded["rec_1"]["filename"], "ride.fit")
             self.assertTrue(reloaded["rec_1"]["downloaded"])
 
+    def test_xdg_directory_resolution(self):
+        from unittest import mock
+        from cyclesync.config import resolve_config_path
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            xdg_cfg = os.path.join(tmpdir, "xdg_config")
+            xdg_state = os.path.join(tmpdir, "xdg_state")
+            xdg_data = os.path.join(tmpdir, "xdg_data")
+            env_patch = {
+                "XDG_CONFIG_HOME": xdg_cfg,
+                "XDG_STATE_HOME": xdg_state,
+                "XDG_DATA_HOME": xdg_data,
+                "CYCLESYNC_CONFIG": "",
+                "CYCLESYNC_STATE_DIR": "",
+                "CYCLESYNC_DATA_DIR": "",
+            }
+            with mock.patch.dict(os.environ, env_patch, clear=False):
+                old_cwd = os.getcwd()
+                try:
+                    os.chdir(tmpdir)
+                    resolved = resolve_config_path()
+                    self.assertEqual(resolved, os.path.join(xdg_cfg, "cyclesync", "settings.ini"))
+                    cfg = load_config(resolved)
+                    self.assertEqual(cfg.onelap_download_state_file, os.path.join(xdg_state, "cyclesync", "onelap_download_state.json"))
+                    self.assertEqual(cfg.resolved_storage_dir, os.path.join(xdg_data, "cyclesync", "downloads"))
+                finally:
+                    os.chdir(old_cwd)
+
 
 if __name__ == "__main__":
     unittest.main()
