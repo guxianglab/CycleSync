@@ -98,14 +98,6 @@ class TestPlatformsAndTransform(unittest.TestCase):
         sf_lng, sf_lat = gcj02_to_wgs84(-122.4194, 37.7749)
         self.assertEqual((sf_lng, sf_lat), (-122.4194, 37.7749))
 
-    def test_legacy_wrappers_importable(self):
-        import fit_coord_transform
-        import incremental_sync_v2
-
-        self.assertTrue(callable(fit_coord_transform.gcj02_to_wgs84))
-        self.assertTrue(callable(incremental_sync_v2.generate_onelap_sign_headers))
-        self.assertIsNotNone(incremental_sync_v2.IncrementalSync)
-
     def test_common_parsers(self):
         times = extract_datetimes_from_text("骑行时间 2026年07月02日 09:30:00 距离 40km")
         self.assertEqual(times[0], datetime(2026, 7, 2, 9, 30, 0))

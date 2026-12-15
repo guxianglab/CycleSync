@@ -31,14 +31,8 @@ cyclesync fit transform ./ride.fit --output ./ride_wgs84.fit --json
 # Start stdio JSON-RPC 2.0 MCP server
 cyclesync mcp
 
-# Backward-compatible legacy invocations
-python3 SyncOnelapToXoss.py
-python3 SyncOnelapToXoss.py --strava-auth
-python3 SyncOnelapToXoss.py --strava-test
-python3 SyncOnelapToXoss.py --strava-upload-test /path/to/file.fit
-
 # Build Windows/Linux single-file executable
-pyinstaller -F SyncOnelapToXoss.py --name SyncOnelapToXoss --collect-submodules cyclesync --noconfirm
+pyinstaller -F cyclesync/__main__.py --name cyclesync --collect-submodules cyclesync --noconfirm
 ```
 
 ## Architecture
@@ -65,12 +59,6 @@ pyinstaller -F SyncOnelapToXoss.py --name SyncOnelapToXoss --collect-submodules 
   - `forward.py` — `run_forward_sync`, `run_download`, `run_upload` (benchmark priority chain: XOSS → iGPSport → Giant → Garmin → Strava).
   - `reverse.py` — `IncrementalSync` and `run_reverse_sync` (iGPSport → OneLap).
   - `diagnostics.py` — `collect_status` and `run_doctor`.
-
-### Backward-compatible root wrappers
-
-- `SyncOnelapToXoss.py` — Thin wrapper over `cyclesync.cli.run_cli` preserving default full sync and legacy `--strava-*` flags.
-- `incremental_sync_v2.py` — Thin wrapper re-exporting `IncrementalSync`, `IGPSportClient`, `OneLapClient`, and signing helpers.
-- `fit_coord_transform.py` — Thin wrapper re-exporting from `cyclesync.transform.fit_coord`.
 
 ### AI Agent integration
 

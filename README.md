@@ -22,8 +22,6 @@
   - 仅依赖 `DrissionPage` 和 `requests` 两个第三方库（均采用延迟导入）。
   - HTML 解析采用标准库 `html.parser`（无 `bs4`）；FIT 坐标系 **GCJ-02 → WGS84** 转换采用纯标准库二进制原地改写并自动重算 CRC-16（无 `garmin-fit-sdk`，无损保留所有未知字段与 Developer Fields）。
   - `status`、`doctor`、`config`、`fit`、`schema`、`mcp` 等命令在裸 Python 3.8+ 环境下即可零依赖运行。
-- **向后兼容**
-  - 保留 `SyncOnelapToXoss.py`、`incremental_sync_v2.py`、`fit_coord_transform.py` 薄兼容入口及原有 `--strava-*` 参数。
 
 ---
 
@@ -168,7 +166,7 @@ CycleSync/
 │   ├── platforms/             # onelap / xoss / giant / igpsport / garmin / strava
 │   └── sync/                  # forward / reverse / diagnostics
 ├── tests/                     # unittest 单元测试
-├── SyncOnelapToXoss.py        # 向后兼容入口（兼作 PyInstaller 打包入口）
+├── settings.ini.example       # 配置模板
 ├── SKILL.md                   # AI Agent Skill 文档
 └── pyproject.toml             # 包配置与控制台脚本定义
 ```
@@ -182,7 +180,7 @@ python3 -m unittest discover -s tests -v
 打包单文件可执行程序（GitHub Actions 也会在 push / tag 时自动构建 Windows 与 Linux 产物）：
 
 ```bash
-pyinstaller -F SyncOnelapToXoss.py --name SyncOnelapToXoss --collect-submodules cyclesync --noconfirm
+pyinstaller -F cyclesync/__main__.py --name cyclesync --collect-submodules cyclesync --noconfirm
 ```
 
 ---
