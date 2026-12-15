@@ -83,9 +83,8 @@ Only **2** runtime third-party dependencies (both lazy-imported so `status`, `do
 - **DrissionPage** (`>=4.0.0`) — Chromium browser automation for browser-based platforms.
 - **requests** (`>=2.25.0`) — HTTP client with retry adapter for OneLap and Strava APIs.
 
-### Packaging, Docker, and gitignore
+### Packaging and gitignore
 
 - `pyproject.toml` defines `cyclesync` and `cyclesync-mcp` console scripts.
 - `.github/workflows/build-release.yml` builds Windows/Linux single-file executables via PyInstaller (`--collect-submodules cyclesync`) and publishes GitHub Releases on `v*` tags.
-- `Dockerfile` + `docker-compose.yml` + `entrypoint.sh` provide a `selenium/standalone-chromium` + noVNC container with `cyclesync` preinstalled.
 - Sensitive/runtime files (`settings.ini`, `settings.local.ini`, `onelap_download_state.json`, `strava_upload_state.json`, `downloads/`, `incremental_sync/`) are gitignored; formal tests live in `tests/test_*.py`.

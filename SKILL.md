@@ -67,7 +67,7 @@ cyclesync fit transform ./ride.fit --output ./ride_wgs84.fit --json
 | `CONFIG_INVALID` | 2 | Missing/placeholder credentials. Run `cyclesync config validate --json` and guide user to fill fields. |
 | `DEPENDENCY_MISSING` | 3 | Python package missing. Run `pip install -e .` or `pip install -r requirements.txt`. |
 | `BROWSER_INIT_FAILED` | 4 | Chrome/Chromium failed to start. Check `cyclesync doctor --json`. |
-| `CAPTCHA_REQUIRED` | 11 | Platform login needs manual CAPTCHA/2FA. Inform user to run with `--no-headless` (or via Docker noVNC). |
+| `CAPTCHA_REQUIRED` | 11 | Platform login needs manual CAPTCHA/2FA. Inform user to run interactively with `--no-headless`. |
 | `AUTH_REQUIRED` | 13 | Strava OAuth needed. Present `error.details.auth_url` to user, then run `cyclesync strava auth --code <CODE>`. |
 | `AUTH_EXPIRED` | 12 | Strava token expired/revoked. Re-run Strava OAuth flow. |
 | `NO_BENCHMARK` | 20 | Could not find latest activity on any target. Ask user whether to pass `--since YYYY-MM-DD` or `--full`. |

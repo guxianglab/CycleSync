@@ -22,9 +22,8 @@
   - 仅依赖 `DrissionPage` 和 `requests` 两个第三方库（均采用延迟导入）。
   - HTML 解析采用标准库 `html.parser`（无 `bs4`）；FIT 坐标系 **GCJ-02 → WGS84** 转换采用纯标准库二进制原地改写并自动重算 CRC-16（无 `garmin-fit-sdk`，无损保留所有未知字段与 Developer Fields）。
   - `status`、`doctor`、`config`、`fit`、`schema`、`mcp` 等命令在裸 Python 3.8+ 环境下即可零依赖运行。
-- **向后兼容与容器化**
+- **向后兼容**
   - 保留 `SyncOnelapToXoss.py`、`incremental_sync_v2.py`、`fit_coord_transform.py` 薄兼容入口及原有 `--strava-*` 参数。
-  - 提供含 noVNC 的 Docker 部署方案，方便在无桌面环境中观察浏览器状态或手动处理验证码。
 
 ---
 
@@ -117,7 +116,7 @@ cyclesync sync
 | `DEPENDENCY_MISSING` | 3 | 缺少 `DrissionPage` 或 `requests` |
 | `BROWSER_INIT_FAILED` | 4 | Chrome / Chromium 启动失败 |
 | `AUTH_FAILED` | 10 | 平台登录失败 |
-| `CAPTCHA_REQUIRED` | 11 | 登录触发验证码/二次验证，需切换可视化模式或通过 Docker noVNC 处理 |
+| `CAPTCHA_REQUIRED` | 11 | 登录触发验证码/二次验证，需切换可视化模式（`--no-headless`）手动处理 |
 | `AUTH_EXPIRED` / `AUTH_REQUIRED` | 12 / 13 | Strava OAuth token 失效或尚未授权（返回 `auth_url`） |
 | `NO_BENCHMARK` | 20 | 未能从任何下游平台获取到基准时间，需显式传入 `--since` 或 `--full` |
 
@@ -154,22 +153,6 @@ cyclesync sync
 
 ---
 
-## Docker 部署（含 noVNC）
-
-适合 NAS、服务器或需要可视化处理登录验证码的场景：
-
-```bash
-cp settings.ini.example settings.ini
-# 编辑 settings.ini 填入账号密码
-docker compose up -d
-```
-
-- 浏览器访问 `http://<宿主机IP>:6080/vnc.html`（默认密码 `onelap123`，可通过环境变量 `VNC_PW` 修改）实时观察浏览器操作或手动完成验证码。
-- 支持 `ONELAP_MODE=sync`（默认，自动同步并保活 30 分钟）与 `ONELAP_MODE=vnc`（仅启动 VNC 供手动调试）。
-- 容器内已预装 `cyclesync` CLI，可直接 `docker exec -it onelap-sync cyclesync status --json`。
-
----
-
 ## 项目结构与开发
 
 ```text
@@ -187,8 +170,7 @@ CycleSync/
 ├── tests/                     # unittest 单元测试
 ├── SyncOnelapToXoss.py        # 向后兼容入口（兼作 PyInstaller 打包入口）
 ├── SKILL.md                   # AI Agent Skill 文档
-├── pyproject.toml             # 包配置与控制台脚本定义
-└── Dockerfile / docker-compose.yml
+└── pyproject.toml             # 包配置与控制台脚本定义
 ```
 
 运行单元测试：
@@ -207,7 +189,7 @@ pyinstaller -F SyncOnelapToXoss.py --name SyncOnelapToXoss --collect-submodules 
 
 ## 来源与致谢
 
-本项目 Fork 自 [@moruoxian](https://github.com/moruoxian) 的开源项目 **[SyncOnelapToXoss](https://github.com/moruoxian/SyncOnelapToXoss)**，由衷感谢原作者在多平台同步链路、OneLap 签名接口逆向、Garmin/Strava 适配以及 Docker noVNC 方案上的扎实积累。
+本项目 Fork 自 [@moruoxian](https://github.com/moruoxian) 的开源项目 **[SyncOnelapToXoss](https://github.com/moruoxian/SyncOnelapToXoss)**，由衷感谢原作者在多平台同步链路、OneLap 签名接口逆向以及 Garmin/Strava 适配上的扎实积累。
 
 在原项目的基础上，**CycleSync** 重点进行了以下演进：
 - 将单体脚本重构为职责清晰的 `cyclesync/` 模块化 Python 包；
