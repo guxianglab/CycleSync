@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <!-- Minimalist black-and-white CycleSync app icon -->
+  <rect x="8" y="8" width="240" height="240" rx="52" ry="52" fill="#111111"/>
+  <!-- Top clockwise sync arc -->
+  <path d="M 68.4 110.9 A 62 62 0 0 1 176.9 89.8" fill="none" stroke="#FFFFFF" stroke-width="18" stroke-linecap="round"/>
+  <polygon points="190.6,107.6 196.4,74.5 160.2,102.8" fill="#FFFFFF"/>
+  <!-- Bottom clockwise sync arc -->
+  <path d="M 187.6 145.1 A 62 62 0 0 1 79.1 166.2" fill="none" stroke="#FFFFFF" stroke-width="18" stroke-linecap="round"/>
+  <polygon points="65.4,148.4 59.6,181.5 95.8,153.2" fill="#FFFFFF"/>
+  <!-- Center wheel hub dot -->
+  <circle cx="128" cy="128" r="13" fill="#FFFFFF"/>
+</svg>

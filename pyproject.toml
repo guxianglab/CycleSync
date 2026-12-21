@@ -21,6 +21,10 @@ dev = [
 [project.scripts]
 cyclesync = "cyclesync.cli:main"
 cyclesync-mcp = "cyclesync.mcp_server:main"
+cyclesync-gui = "cyclesync.gui:main"
 
 [tool.setuptools.packages.find]
 include = ["cyclesync*"]
+
+[tool.setuptools.package-data]
+cyclesync = ["gui_static/*.html", "gui_static/*.svg", "gui_static/*.png", "gui_static/*.ico"]

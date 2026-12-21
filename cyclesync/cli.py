@@ -163,6 +163,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_mcp = subparsers.add_parser("mcp", help="Start stdio JSON-RPC 2.0 MCP server")
     _add_common_options(p_mcp, is_subparser=True)
 
+    # gui
+    p_gui = subparsers.add_parser("gui", help="Launch minimalist local Web GUI (standalone window on Windows)")
+    _add_common_options(p_gui, is_subparser=True)
+    p_gui.add_argument("--port", type=int, default=0, help="Port to bind on 127.0.0.1 (0 = auto free port)")
+    p_gui.add_argument("--no-browser", action="store_true", help="Start server without opening a browser window")
+
     return parser
 
 
@@ -375,6 +381,16 @@ def run_cli(argv: Optional[Sequence[str]] = None) -> int:
         from cyclesync.mcp_server import run_mcp_stdio_server
 
         return run_mcp_stdio_server(log_level=getattr(args, "log_level", None) or "WARNING")
+
+    if args.command == "gui":
+        from cyclesync.gui import run_gui_server
+
+        return run_gui_server(
+            config_path=getattr(args, "config", None),
+            port=int(getattr(args, "port", 0) or 0),
+            open_browser=not bool(getattr(args, "no_browser", False)),
+            log_level=getattr(args, "log_level", None) or ("DEBUG" if getattr(args, "verbose", False) else "INFO"),
+        )
 
     if not args.command and not args.schema:
         parser.print_help()

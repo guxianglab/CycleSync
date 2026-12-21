@@ -1,0 +1,1423 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CycleSync</title>
+  <link rel="icon" type="image/svg+xml" href="/icon.svg">
+  <link rel="icon" type="image/png" href="/icon.png">
+  <link rel="shortcut icon" href="/favicon.ico">
+  <style>
+    :root {
+      --bg: #ffffff;
+      --bg-subtle: #f7f7f7;
+      --bg-hover: #efefef;
+      --fg: #111111;
+      --fg-muted: #5c5c5c;
+      --fg-faint: #8f8f8f;
+      --border: #e5e5e5;
+      --border-strong: #111111;
+      --primary-bg: #111111;
+      --primary-fg: #ffffff;
+      --primary-hover: #2c2c2c;
+      --log-bg: #fafafa;
+      --log-fg: #1a1a1a;
+      --radius: 4px;
+      --font-sans: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", -apple-system, BlinkMacSystemFont, sans-serif;
+      --font-mono: "Cascadia Mono", "Consolas", "SFMono-Regular", ui-monospace, monospace;
+    }
+
+    [data-theme="dark"] {
+      --bg: #0f0f0f;
+      --bg-subtle: #171717;
+      --bg-hover: #222222;
+      --fg: #f3f3f3;
+      --fg-muted: #a8a8a8;
+      --fg-faint: #707070;
+      --border: #2a2a2a;
+      --border-strong: #f3f3f3;
+      --primary-bg: #f3f3f3;
+      --primary-fg: #0f0f0f;
+      --primary-hover: #dadada;
+      --log-bg: #141414;
+      --log-fg: #e6e6e6;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: var(--font-sans);
+      font-size: 14px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .app {
+      display: grid;
+      grid-template-columns: 224px minmax(0, 1fr);
+      min-height: 100vh;
+    }
+
+    /* Sidebar */
+    .sidebar {
+      display: flex;
+      flex-direction: column;
+      border-right: 1px solid var(--border);
+      background: var(--bg-subtle);
+      padding: 24px 16px 16px;
+      position: sticky;
+      top: 0;
+      height: 100vh;
+    }
+
+    .brand {
+      padding: 0 10px 20px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 16px;
+    }
+
+    .brand-name {
+      font-size: 17px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .brand-mark {
+      display: inline-block;
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--fg);
+    }
+
+    .brand-ver {
+      margin-top: 2px;
+      font-size: 12px;
+      color: var(--fg-faint);
+      font-family: var(--font-mono);
+    }
+
+    .nav {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      flex: 1;
+    }
+
+    .nav-btn {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      width: 100%;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--fg-muted);
+      padding: 9px 10px;
+      border-radius: var(--radius);
+      font-size: 13.5px;
+      font-family: inherit;
+      text-align: left;
+      cursor: pointer;
+      transition: background 0.12s, color 0.12s, border-color 0.12s;
+    }
+
+    .nav-btn:hover {
+      background: var(--bg-hover);
+      color: var(--fg);
+    }
+
+    .nav-btn.active {
+      background: var(--bg);
+      color: var(--fg);
+      font-weight: 600;
+      border-color: var(--border);
+    }
+
+    .nav-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      border: 1px solid currentColor;
+      flex-shrink: 0;
+    }
+
+    .nav-btn.active .nav-dot {
+      background: var(--fg);
+      border-color: var(--fg);
+    }
+
+    .sidebar-footer {
+      border-top: 1px solid var(--border);
+      padding: 12px 10px 4px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .cfg-path-label {
+      font-size: 11px;
+      color: var(--fg-faint);
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+    }
+
+    .cfg-path {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--fg-muted);
+      word-break: break-all;
+      line-height: 1.4;
+    }
+
+    .theme-toggle {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 6px 10px;
+      font-size: 12px;
+      color: var(--fg-muted);
+      cursor: pointer;
+      font-family: inherit;
+    }
+
+    .theme-toggle:hover {
+      border-color: var(--fg-muted);
+      color: var(--fg);
+    }
+
+    /* Main area */
+    .main {
+      padding: 28px 36px 40px;
+      max-width: 980px;
+      width: 100%;
+    }
+
+    .view {
+      display: none;
+    }
+
+    .view.active {
+      display: block;
+    }
+
+    .page-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-bottom: 18px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 24px;
+      gap: 16px;
+    }
+
+    .page-title {
+      font-size: 22px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      margin: 0;
+    }
+
+    .page-sub {
+      font-size: 13px;
+      color: var(--fg-muted);
+      margin: 4px 0 0;
+    }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      border: 1px solid var(--border);
+      background: var(--bg-subtle);
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      color: var(--fg-muted);
+      white-space: nowrap;
+    }
+
+    .status-pill.running {
+      border-color: var(--border-strong);
+      color: var(--fg);
+      font-weight: 500;
+    }
+
+    .status-pill .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--fg-faint);
+    }
+
+    .status-pill.ok .dot {
+      background: var(--fg);
+    }
+
+    .status-pill.running .dot {
+      background: var(--fg);
+      animation: pulse 1s infinite ease-in-out;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.25; }
+    }
+
+    /* Cards & grids */
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+      margin-bottom: 24px;
+    }
+
+    .metric-card {
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px 16px;
+      background: var(--bg);
+    }
+
+    .metric-label {
+      font-size: 12px;
+      color: var(--fg-muted);
+      margin-bottom: 6px;
+    }
+
+    .metric-value {
+      font-size: 20px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      font-family: var(--font-mono);
+    }
+
+    .metric-note {
+      font-size: 11px;
+      color: var(--fg-faint);
+      margin-top: 4px;
+      font-family: var(--font-mono);
+    }
+
+    .panel {
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px;
+      background: var(--bg);
+      margin-bottom: 20px;
+    }
+
+    .panel-title {
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: 0.01em;
+      margin: 0 0 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .form-row {
+      display: grid;
+      grid-template-columns: 140px minmax(0, 1fr);
+      align-items: start;
+      gap: 12px;
+      padding: 10px 0;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .form-row:last-child {
+      border-bottom: none;
+      padding-bottom: 0;
+    }
+
+    .form-row:first-child {
+      padding-top: 0;
+    }
+
+    .row-label {
+      font-size: 13px;
+      color: var(--fg-muted);
+      padding-top: 4px;
+    }
+
+    /* Controls */
+    .chip-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .check-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 5px 10px;
+      font-size: 13px;
+      cursor: pointer;
+      user-select: none;
+      background: var(--bg);
+      transition: border-color 0.12s, background 0.12s;
+    }
+
+    .check-chip:hover {
+      border-color: var(--fg-muted);
+    }
+
+    .check-chip input {
+      accent-color: var(--fg);
+      margin: 0;
+    }
+
+    .seg-group {
+      display: inline-flex;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+    }
+
+    .seg-btn {
+      border: none;
+      border-right: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--fg-muted);
+      padding: 6px 12px;
+      font-size: 13px;
+      font-family: inherit;
+      cursor: pointer;
+    }
+
+    .seg-btn:last-child {
+      border-right: none;
+    }
+
+    .seg-btn.active {
+      background: var(--primary-bg);
+      color: var(--primary-fg);
+      font-weight: 500;
+    }
+
+    input[type="text"],
+    input[type="password"],
+    input[type="number"],
+    input[type="date"],
+    select {
+      width: 100%;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      background: var(--bg);
+      color: var(--fg);
+      padding: 7px 10px;
+      font-size: 13px;
+      font-family: inherit;
+      outline: none;
+      transition: border-color 0.12s;
+    }
+
+    input:focus, select:focus {
+      border-color: var(--border-strong);
+    }
+
+    input.mono {
+      font-family: var(--font-mono);
+    }
+
+    .actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-top: 16px;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 8px 16px;
+      border-radius: var(--radius);
+      font-size: 13px;
+      font-weight: 500;
+      font-family: inherit;
+      cursor: pointer;
+      border: 1px solid var(--border-strong);
+      background: var(--bg);
+      color: var(--fg);
+      transition: background 0.12s, color 0.12s, opacity 0.12s;
+    }
+
+    .btn:hover:not(:disabled) {
+      background: var(--bg-hover);
+    }
+
+    .btn-primary {
+      background: var(--primary-bg);
+      color: var(--primary-fg);
+      border-color: var(--primary-bg);
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      background: var(--primary-hover);
+    }
+
+    .btn-subtle {
+      border-color: var(--border);
+      color: var(--fg-muted);
+    }
+
+    .btn-subtle:hover:not(:disabled) {
+      border-color: var(--fg-muted);
+      color: var(--fg);
+    }
+
+    .btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    /* Logs */
+    .log-box {
+      background: var(--log-bg);
+      color: var(--log-fg);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 12px 14px;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      line-height: 1.55;
+      height: 260px;
+      overflow-y: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .log-empty {
+      color: var(--fg-faint);
+    }
+
+    /* Config sections */
+    .platform-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 14px;
+    }
+
+    .platform-card {
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px 18px;
+      background: var(--bg);
+    }
+
+    .platform-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 12px;
+    }
+
+    .platform-name {
+      font-size: 14px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .tag {
+      display: inline-block;
+      font-size: 11px;
+      padding: 1px 6px;
+      border-radius: 3px;
+      border: 1px solid var(--border);
+      color: var(--fg-muted);
+      font-family: var(--font-mono);
+    }
+
+    .tag.solid {
+      background: var(--primary-bg);
+      color: var(--primary-fg);
+      border-color: var(--primary-bg);
+    }
+
+    .fields-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    .field label {
+      display: block;
+      font-size: 12px;
+      color: var(--fg-muted);
+      margin-bottom: 4px;
+    }
+
+    .field-hint {
+      font-size: 11px;
+      color: var(--fg-faint);
+      margin-top: 4px;
+    }
+
+    .oauth-box {
+      margin-top: 12px;
+      padding: 12px;
+      border: 1px dashed var(--border);
+      border-radius: var(--radius);
+      background: var(--bg-subtle);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    /* Diagnostics table */
+    .check-list {
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+    }
+
+    .check-row {
+      display: grid;
+      grid-template-columns: 72px 190px minmax(0, 1fr);
+      gap: 12px;
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border);
+      align-items: center;
+      font-size: 13px;
+    }
+
+    .check-row:last-child {
+      border-bottom: none;
+    }
+
+    .check-detail {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--fg-muted);
+      word-break: break-all;
+    }
+
+    /* Callout / notice */
+    .notice {
+      border-left: 2px solid var(--border-strong);
+      background: var(--bg-subtle);
+      padding: 10px 14px;
+      font-size: 13px;
+      margin-top: 14px;
+      border-radius: 0 var(--radius) var(--radius) 0;
+    }
+
+    .toast {
+      position: fixed;
+      right: 24px;
+      bottom: 24px;
+      background: var(--primary-bg);
+      color: var(--primary-fg);
+      padding: 10px 16px;
+      border-radius: var(--radius);
+      font-size: 13px;
+      opacity: 0;
+      pointer-events: none;
+      transform: translateY(8px);
+      transition: opacity 0.18s, transform 0.18s;
+      z-index: 100;
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    .summary-box {
+      margin-top: 14px;
+      padding: 12px 14px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      background: var(--bg-subtle);
+      font-family: var(--font-mono);
+      font-size: 12px;
+      white-space: pre-wrap;
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-name"><img src="/icon.svg" alt="CycleSync" width="22" height="22" style="border-radius:5px; flex-shrink:0;">CycleSync</div>
+        <div class="brand-ver" id="verLabel">v2.0.0</div>
+      </div>
+
+      <nav class="nav" aria-label="导航">
+        <button class="nav-btn active" data-view="sync"><span class="nav-dot"></span>同步</button>
+        <button class="nav-btn" data-view="accounts"><span class="nav-dot"></span>平台账号</button>
+        <button class="nav-btn" data-view="reverse"><span class="nav-dot"></span>反向同步</button>
+        <button class="nav-btn" data-view="fit"><span class="nav-dot"></span>FIT 转换</button>
+        <button class="nav-btn" data-view="doctor"><span class="nav-dot"></span>环境检查</button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div>
+          <div class="cfg-path-label">配置文件</div>
+          <div class="cfg-path" id="cfgPathLabel">读取中...</div>
+        </div>
+        <button class="theme-toggle" id="themeBtn" type="button">
+          <span>外观</span>
+          <span id="themeLabel">浅色</span>
+        </button>
+      </div>
+    </aside>
+
+    <main class="main">
+      <!-- 1. Sync -->
+      <section class="view active" id="view-sync">
+        <div class="page-header">
+          <div>
+            <h1 class="page-title">同步</h1>
+            <p class="page-sub">从 OneLap（顽鹿）增量拉取骑行记录，并同步到已勾选的目标平台</p>
+          </div>
+          <div class="status-pill ok" id="taskPill"><span class="dot"></span><span id="taskPillText">就绪</span></div>
+        </div>
+
+        <div class="metrics">
+          <div class="metric-card">
+            <div class="metric-label">已启用目标平台</div>
+            <div class="metric-value" id="mTargets">0</div>
+            <div class="metric-note" id="mTargetsNote">尚未配置</div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-label">OneLap 已下载记录</div>
+            <div class="metric-value" id="mOnelap">0</div>
+            <div class="metric-note" id="mOnelapNote">最新: N/A</div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-label">Strava 已上传记录</div>
+            <div class="metric-value" id="mStrava">0</div>
+            <div class="metric-note" id="mStravaNote">token 未就绪</div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-title">同步参数</div>
+
+          <div class="form-row">
+            <div class="row-label">目标平台</div>
+            <div class="chip-group" id="syncTargets">
+              <label class="check-chip"><input type="checkbox" value="xoss"> 行者 XOSS</label>
+              <label class="check-chip"><input type="checkbox" value="igpsport"> iGPSport</label>
+              <label class="check-chip"><input type="checkbox" value="giant"> 捷安特 Giant</label>
+              <label class="check-chip"><input type="checkbox" value="garmin"> Garmin</label>
+              <label class="check-chip"><input type="checkbox" value="strava"> Strava</label>
+            </div>
+          </div>
+
+          <div class="form-row">
+            <div class="row-label">同步范围</div>
+            <div>
+              <div class="seg-group" id="rangeModeGroup">
+                <button type="button" class="seg-btn active" data-mode="auto">自动增量</button>
+                <button type="button" class="seg-btn" data-mode="since">指定起始日期</button>
+                <button type="button" class="seg-btn" data-mode="full">全量同步</button>
+              </div>
+              <div id="sinceWrap" style="display:none; margin-top:10px; max-width:220px;">
+                <input type="date" id="syncSince">
+              </div>
+            </div>
+          </div>
+
+          <div class="form-row">
+            <div class="row-label">运行选项</div>
+            <div class="chip-group">
+              <label class="check-chip"><input type="checkbox" id="optHeadless"> 无头模式（隐藏浏览器）</label>
+              <label class="check-chip"><input type="checkbox" id="optReverse"> 结束后执行反向同步</label>
+            </div>
+          </div>
+
+          <div class="actions">
+            <button type="button" class="btn" id="btnDryRun">预览 (Dry-Run)</button>
+            <button type="button" class="btn btn-primary" id="btnStartSync">开始同步</button>
+            <button type="button" class="btn btn-subtle" id="btnRefreshStatus">刷新状态</button>
+          </div>
+
+          <div id="syncMissingHint" class="notice" style="display:none;">
+            尚未检测到配置文件，请先前往「平台账号」填写并保存配置。
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-title">
+            <span>运行日志</span>
+            <button type="button" class="btn btn-subtle" style="padding:4px 10px; font-size:12px;" id="btnClearLog">清空</button>
+          </div>
+          <div class="log-box" id="syncLogBox"><span class="log-empty">等待执行任务...</span></div>
+          <div class="summary-box" id="syncSummary" style="display:none;"></div>
+        </div>
+      </section>
+
+      <!-- 2. Platform Accounts -->
+      <section class="view" id="view-accounts">
+        <div class="page-header">
+          <div>
+            <h1 class="page-title">平台账号</h1>
+            <p class="page-sub">密码与密钥仅保存于本机配置文件；留空或保持掩码不会覆盖已有密钥</p>
+          </div>
+          <div style="display:flex; gap:8px;">
+            <button type="button" class="btn" id="btnInitCfg">初始化配置</button>
+            <button type="button" class="btn btn-primary" id="btnSaveCfg">保存配置</button>
+          </div>
+        </div>
+
+        <div class="platform-grid">
+          <div class="platform-card">
+            <div class="platform-head">
+              <div class="platform-name">OneLap 顽鹿 <span class="tag solid">数据源</span></div>
+            </div>
+            <div class="fields-2">
+              <div class="field">
+                <label for="onelap_username">账号 / 手机号 / 邮箱</label>
+                <input type="text" id="onelap_username" placeholder="输入 OneLap 账号">
+              </div>
+              <div class="field">
+                <label for="onelap_password">密码</label>
+                <input type="password" id="onelap_password" placeholder="输入密码">
+              </div>
+            </div>
+          </div>
+
+          <div class="platform-card">
+            <div class="platform-head">
+              <div class="platform-name">Garmin Connect <span class="tag">中国区 / 国际区</span></div>
+              <label class="check-chip"><input type="checkbox" id="garmin_enable_sync"> 启用同步</label>
+            </div>
+            <div class="fields-2">
+              <div class="field">
+                <label for="garmin_username">账号 / 邮箱</label>
+                <input type="text" id="garmin_username">
+              </div>
+              <div class="field">
+                <label for="garmin_password">密码</label>
+                <input type="password" id="garmin_password">
+              </div>
+              <div class="field">
+                <label>区域</label>
+                <div class="seg-group" id="garminRegionGroup">
+                  <button type="button" class="seg-btn active" data-region="cn">中国区 (cn)</button>
+                  <button type="button" class="seg-btn" data-region="global">国际区 (global)</button>
+                </div>
+                <div class="field-hint">选择 global 时默认自动转换 GCJ-02 → WGS84</div>
+              </div>
+              <div class="field">
+                <label for="garmin_max_upload_files">每批最多上传文件数（0=默认）</label>
+                <input type="number" id="garmin_max_upload_files" min="0" value="0">
+              </div>
+            </div>
+          </div>
+
+          <div class="platform-card">
+            <div class="platform-head">
+              <div class="platform-name">Strava <span class="tag">OAuth 2.0 API</span></div>
+              <label class="check-chip"><input type="checkbox" id="strava_enable_sync"> 启用同步</label>
+            </div>
+            <div class="fields-2">
+              <div class="field">
+                <label for="strava_client_id">Client ID</label>
+                <input type="text" id="strava_client_id" class="mono">
+              </div>
+              <div class="field">
+                <label for="strava_client_secret">Client Secret</label>
+                <input type="password" id="strava_client_secret" class="mono">
+              </div>
+              <div class="field">
+                <label for="strava_redirect_port">回调端口</label>
+                <input type="number" id="strava_redirect_port" value="8765">
+              </div>
+              <div class="field" style="display:flex; align-items:flex-end;">
+                <label class="check-chip"><input type="checkbox" id="strava_gcj02_to_wgs84" checked> 自动转换 GCJ-02 → WGS84</label>
+              </div>
+            </div>
+            <div class="oauth-box">
+              <div style="font-size:12px; color:var(--fg-muted);" id="stravaAuthState">OAuth 授权状态：检查中...</div>
+              <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+                <button type="button" class="btn" id="btnStravaAuthUrl">1. 获取授权链接</button>
+                <input type="text" id="stravaAuthCode" class="mono" style="flex:1; min-width:220px;" placeholder="2. 粘贴完整回调 URL 或 code">
+                <button type="button" class="btn btn-primary" id="btnStravaExchange">绑定</button>
+              </div>
+              <div id="stravaAuthLinkWrap" style="display:none; font-size:12px; word-break:break-all;">
+                <a id="stravaAuthLink" href="#" target="_blank" style="color:var(--fg);">在浏览器打开 Strava 授权页</a>
+              </div>
+            </div>
+          </div>
+
+          <div class="platform-card">
+            <div class="platform-head">
+              <div class="platform-name">行者 XOSS</div>
+              <label class="check-chip"><input type="checkbox" id="xoss_enable_sync"> 启用同步</label>
+            </div>
+            <div class="fields-2">
+              <div class="field">
+                <label for="xoss_username">账号</label>
+                <input type="text" id="xoss_username">
+              </div>
+              <div class="field">
+                <label for="xoss_password">密码</label>
+                <input type="password" id="xoss_password">
+              </div>
+            </div>
+          </div>
+
+          <div class="platform-card">
+            <div class="platform-head">
+              <div class="platform-name">iGPSport <span class="tag">支持反向同步</span></div>
+              <label class="check-chip"><input type="checkbox" id="igpsport_enable_sync"> 启用正向同步</label>
+            </div>
+            <div class="fields-2">
+              <div class="field">
+                <label for="igpsport_username">账号</label>
+                <input type="text" id="igpsport_username">
+              </div>
+              <div class="field">
+                <label for="igpsport_password">密码</label>
+                <input type="password" id="igpsport_password">
+              </div>
+            </div>
+          </div>
+
+          <div class="platform-card">
+            <div class="platform-head">
+              <div class="platform-name">捷安特 Giant</div>
+              <label class="check-chip"><input type="checkbox" id="giant_enable_sync"> 启用同步</label>
+            </div>
+            <div class="fields-2">
+              <div class="field">
+                <label for="giant_username">账号</label>
+                <input type="text" id="giant_username">
+              </div>
+              <div class="field">
+                <label for="giant_password">密码</label>
+                <input type="password" id="giant_password">
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. Reverse Sync -->
+      <section class="view" id="view-reverse">
+        <div class="page-header">
+          <div>
+            <h1 class="page-title">反向同步</h1>
+            <p class="page-sub">将 iGPSport 中比 OneLap 更新的骑行记录补录回 OneLap</p>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="form-row">
+            <div class="row-label">同步模式</div>
+            <div class="chip-group">
+              <label class="check-chip"><input type="checkbox" id="revFull"> 全量同步（忽略 OneLap 最新时间）</label>
+              <label class="check-chip"><input type="checkbox" id="revHeadless" checked> 无头模式</label>
+            </div>
+          </div>
+          <div class="actions">
+            <button type="button" class="btn" id="btnRevDryRun">预览增量</button>
+            <button type="button" class="btn btn-primary" id="btnRevStart">开始补录</button>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-title">运行日志</div>
+          <div class="log-box" id="revLogBox"><span class="log-empty">等待执行反向同步...</span></div>
+          <div class="summary-box" id="revSummary" style="display:none;"></div>
+        </div>
+      </section>
+
+      <!-- 4. FIT Transform -->
+      <section class="view" id="view-fit">
+        <div class="page-header">
+          <div>
+            <h1 class="page-title">FIT 坐标转换</h1>
+            <p class="page-sub">纯标准库原地将国内 GCJ-02 坐标系转换为国际标准 WGS84 并重算 CRC-16（零依赖）</p>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="fields-2" style="grid-template-columns: 1fr;">
+            <div class="field">
+              <label for="fitInput">输入 FIT 文件路径</label>
+              <input type="text" id="fitInput" class="mono" placeholder="例如：C:\Users\you\Downloads\ride.fit">
+            </div>
+            <div class="field">
+              <label for="fitOutput">输出路径（可选，留空自动生成 *_wgs84.fit）</label>
+              <input type="text" id="fitOutput" class="mono" placeholder="留空则与输入同目录">
+            </div>
+          </div>
+          <div class="actions">
+            <button type="button" class="btn btn-primary" id="btnFitConvert">转换坐标</button>
+          </div>
+          <div class="summary-box" id="fitResult" style="display:none;"></div>
+        </div>
+      </section>
+
+      <!-- 5. Doctor -->
+      <section class="view" id="view-doctor">
+        <div class="page-header">
+          <div>
+            <h1 class="page-title">环境检查</h1>
+            <p class="page-sub">检测 Python、依赖包、本机浏览器、配置文件及存储目录状态</p>
+          </div>
+          <div style="display:flex; gap:8px;">
+            <button type="button" class="btn" id="btnLiveCheck">探测远端记录</button>
+            <button type="button" class="btn btn-primary" id="btnRunDoctor">重新检查</button>
+          </div>
+        </div>
+
+        <div class="check-list" id="doctorList">
+          <div class="check-row"><span class="tag">WAIT</span><span>加载中</span><span class="check-detail">正在检查环境...</span></div>
+        </div>
+
+        <div class="panel" id="livePanel" style="display:none; margin-top:20px;">
+          <div class="panel-title">远端最新记录探测（Strava / iGPSport API）</div>
+          <div class="summary-box" id="liveResult" style="margin-top:0;"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    const state = {
+      rangeMode: "auto",
+      garminRegion: "cn",
+      logOffset: 0,
+      pollTimer: null,
+      activeTaskView: "sync",
+      hasSecrets: {},
+    };
+
+    const $ = (id) => document.getElementById(id);
+
+    function showToast(msg) {
+      const el = $("toast");
+      el.textContent = msg;
+      el.classList.add("show");
+      setTimeout(() => el.classList.remove("show"), 2600);
+    }
+
+    async function api(path, options = {}) {
+      const res = await fetch(path, {
+        headers: { "Content-Type": "application/json" },
+        ...options,
+      });
+      const json = await res.json();
+      if (!json.ok) {
+        const err = json.error || {};
+        throw new Error(err.message || "请求失败");
+      }
+      return json.data;
+    }
+
+    // Theme
+    function applyTheme(theme) {
+      document.documentElement.setAttribute("data-theme", theme);
+      $("themeLabel").textContent = theme === "dark" ? "深色" : "浅色";
+      try { localStorage.setItem("cyclesync_theme", theme); } catch (_) {}
+    }
+
+    $("themeBtn").addEventListener("click", () => {
+      const current = document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light";
+      applyTheme(current === "dark" ? "light" : "dark");
+    });
+
+    try {
+      const savedTheme = localStorage.getItem("cyclesync_theme");
+      if (savedTheme === "dark") applyTheme("dark");
+    } catch (_) {}
+
+    // Navigation
+    document.querySelectorAll(".nav-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const view = btn.dataset.view;
+        document.querySelectorAll(".nav-btn").forEach((b) => b.classList.toggle("active", b === btn));
+        document.querySelectorAll(".view").forEach((v) => v.classList.toggle("active", v.id === `view-${view}`));
+        if (view === "accounts") loadConfig();
+        if (view === "doctor") loadDoctor();
+        if (view === "sync") loadStatus();
+      });
+    });
+
+    // Range mode
+    document.querySelectorAll("#rangeModeGroup .seg-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.rangeMode = btn.dataset.mode;
+        document.querySelectorAll("#rangeModeGroup .seg-btn").forEach((b) => b.classList.toggle("active", b === btn));
+        $("sinceWrap").style.display = state.rangeMode === "since" ? "block" : "none";
+      });
+    });
+
+    // Garmin region segmented toggle
+    document.querySelectorAll("#garminRegionGroup .seg-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.garminRegion = btn.dataset.region;
+        document.querySelectorAll("#garminRegionGroup .seg-btn").forEach((b) => b.classList.toggle("active", b === btn));
+      });
+    });
+
+    async function loadMeta() {
+      try {
+        const meta = await api("/api/meta");
+        $("verLabel").textContent = `v${meta.version}`;
+        $("cfgPathLabel").textContent = meta.config_path;
+      } catch (e) {
+        $("cfgPathLabel").textContent = e.message;
+      }
+    }
+
+    async function loadStatus() {
+      try {
+        const s = await api("/api/status");
+        const targets = s.enabled_forward_targets || [];
+        $("mTargets").textContent = targets.length;
+        $("mTargetsNote").textContent = targets.length ? targets.join(", ") : "尚未启用";
+        $("mOnelap").textContent = s.onelap_download_state?.downloaded_records ?? 0;
+        $("mOnelapNote").textContent = `最新: ${s.onelap_download_state?.latest_activity_time || "N/A"}`;
+        $("mStrava").textContent = s.strava_state?.uploaded_records ?? 0;
+        $("mStravaNote").textContent = s.strava_state?.token_valid
+          ? `已授权${s.strava_state.athlete_name ? " (" + s.strava_state.athlete_name + ")" : ""}`
+          : "token 未就绪";
+        $("cfgPathLabel").textContent = s.config_path;
+        $("syncMissingHint").style.display = s.config_exists ? "none" : "block";
+
+        // Pre-check enabled targets on first load
+        document.querySelectorAll("#syncTargets input[type=checkbox]").forEach((cb) => {
+          cb.checked = targets.includes(cb.value);
+        });
+      } catch (e) {
+        showToast("读取状态失败: " + e.message);
+      }
+    }
+
+    async function loadConfig() {
+      try {
+        const data = await api("/api/config");
+        const c = data.config || {};
+        state.hasSecrets = data.has_secrets || {};
+        $("cfgPathLabel").textContent = data.config_path;
+
+        const setVal = (id, val) => { $(id).value = val == null ? "" : val; };
+        const setChk = (id, val) => { $(id).checked = Boolean(val); };
+
+        setVal("onelap_username", c.onelap?.username);
+        setVal("onelap_password", "");
+        $("onelap_password").placeholder = state.hasSecrets.onelap?.password ? "已保存（留空保持不变）" : "输入密码";
+
+        setChk("garmin_enable_sync", c.garmin?.enable_sync);
+        setVal("garmin_username", c.garmin?.username);
+        setVal("garmin_password", "");
+        $("garmin_password").placeholder = state.hasSecrets.garmin?.password ? "已保存（留空保持不变）" : "输入密码";
+        state.garminRegion = c.garmin?.region === "global" ? "global" : "cn";
+        document.querySelectorAll("#garminRegionGroup .seg-btn").forEach((b) => {
+          b.classList.toggle("active", b.dataset.region === state.garminRegion);
+        });
+        setVal("garmin_max_upload_files", c.garmin?.max_upload_files ?? 0);
+
+        setChk("strava_enable_sync", c.strava?.enable_sync);
+        setVal("strava_client_id", c.strava?.client_id);
+        setVal("strava_client_secret", "");
+        $("strava_client_secret").placeholder = state.hasSecrets.strava?.client_secret ? "已保存（留空保持不变）" : "输入 Client Secret";
+        setVal("strava_redirect_port", c.strava?.redirect_port ?? 8765);
+        setChk("strava_gcj02_to_wgs84", c.strava?.gcj02_to_wgs84 !== false);
+        $("stravaAuthState").textContent = c.strava?.configured
+          ? `OAuth 授权状态：已绑定${c.strava.athlete_name ? " (" + c.strava.athlete_name + ")" : ""}`
+          : "OAuth 授权状态：未完成授权";
+
+        setChk("xoss_enable_sync", c.xoss?.enable_sync);
+        setVal("xoss_username", c.xoss?.username);
+        setVal("xoss_password", "");
+        $("xoss_password").placeholder = state.hasSecrets.xoss?.password ? "已保存（留空保持不变）" : "输入密码";
+
+        setChk("igpsport_enable_sync", c.igpsport?.enable_sync);
+        setVal("igpsport_username", c.igpsport?.username);
+        setVal("igpsport_password", "");
+        $("igpsport_password").placeholder = state.hasSecrets.igpsport?.password ? "已保存（留空保持不变）" : "输入密码";
+
+        setChk("giant_enable_sync", c.giant?.enable_sync);
+        setVal("giant_username", c.giant?.username);
+        setVal("giant_password", "");
+        $("giant_password").placeholder = state.hasSecrets.giant?.password ? "已保存（留空保持不变）" : "输入密码";
+      } catch (e) {
+        showToast("加载配置失败: " + e.message);
+      }
+    }
+
+    $("btnInitCfg").addEventListener("click", async () => {
+      try {
+        const res = await api("/api/config/init", { method: "POST", body: "{}" });
+        showToast(res.created ? "已初始化配置文件" : "配置文件已存在");
+        await loadConfig();
+        await loadStatus();
+      } catch (e) {
+        showToast("初始化失败: " + e.message);
+      }
+    });
+
+    $("btnSaveCfg").addEventListener("click", async () => {
+      const payload = {
+        onelap: {
+          username: $("onelap_username").value.trim(),
+          password: $("onelap_password").value,
+        },
+        garmin: {
+          enable_sync: $("garmin_enable_sync").checked,
+          username: $("garmin_username").value.trim(),
+          password: $("garmin_password").value,
+          region: state.garminRegion,
+          max_upload_files: Number($("garmin_max_upload_files").value || 0),
+        },
+        strava: {
+          enable_sync: $("strava_enable_sync").checked,
+          client_id: $("strava_client_id").value.trim(),
+          client_secret: $("strava_client_secret").value,
+          redirect_port: Number($("strava_redirect_port").value || 8765),
+          gcj02_to_wgs84: $("strava_gcj02_to_wgs84").checked,
+        },
+        xoss: {
+          enable_sync: $("xoss_enable_sync").checked,
+          username: $("xoss_username").value.trim(),
+          password: $("xoss_password").value,
+        },
+        igpsport: {
+          enable_sync: $("igpsport_enable_sync").checked,
+          username: $("igpsport_username").value.trim(),
+          password: $("igpsport_password").value,
+        },
+        giant: {
+          enable_sync: $("giant_enable_sync").checked,
+          username: $("giant_username").value.trim(),
+          password: $("giant_password").value,
+        },
+      };
+      try {
+        const res = await api("/api/config", { method: "POST", body: JSON.stringify({ config: payload }) });
+        showToast(`配置已保存（${res.validation?.valid ? "校验通过" : "存在待补全项"}）`);
+        await loadConfig();
+        await loadStatus();
+      } catch (e) {
+        showToast("保存失败: " + e.message);
+      }
+    });
+
+    // Strava OAuth
+    $("btnStravaAuthUrl").addEventListener("click", async () => {
+      try {
+        const res = await api("/api/strava/auth-url", {
+          method: "POST",
+          body: JSON.stringify({
+            client_id: $("strava_client_id").value.trim(),
+            redirect_port: Number($("strava_redirect_port").value || 8765),
+          }),
+        });
+        $("stravaAuthLink").href = res.auth_url;
+        $("stravaAuthLinkWrap").style.display = "block";
+        window.open(res.auth_url, "_blank");
+        showToast("已生成授权链接");
+      } catch (e) {
+        showToast(e.message);
+      }
+    });
+
+    $("btnStravaExchange").addEventListener("click", async () => {
+      try {
+        const code = $("stravaAuthCode").value.trim();
+        const res = await api("/api/strava/exchange", { method: "POST", body: JSON.stringify({ code }) });
+        showToast(`Strava 绑定成功: ${res.athlete_name || res.athlete_id}`);
+        $("stravaAuthCode").value = "";
+        await loadConfig();
+        await loadStatus();
+      } catch (e) {
+        showToast("绑定失败: " + e.message);
+      }
+    });
+
+    // Task polling
+    function setTaskBusy(busy, label) {
+      $("taskPill").classList.toggle("running", busy);
+      $("taskPill").classList.toggle("ok", !busy);
+      $("taskPillText").textContent = label;
+      $("btnDryRun").disabled = busy;
+      $("btnStartSync").disabled = busy;
+      $("btnRevDryRun").disabled = busy;
+      $("btnRevStart").disabled = busy;
+    }
+
+    function appendLogs(boxId, lines) {
+      const box = $(boxId);
+      if (!lines || !lines.length) return;
+      if (box.querySelector(".log-empty")) box.innerHTML = "";
+      box.textContent += (box.textContent ? "\n" : "") + lines.join("\n");
+      box.scrollTop = box.scrollHeight;
+    }
+
+    async function pollTask() {
+      try {
+        const snap = await api(`/api/tasks/current?offset=${state.logOffset}`);
+        state.logOffset = snap.next_offset;
+        const boxId = state.activeTaskView === "reverse" ? "revLogBox" : "syncLogBox";
+        const sumId = state.activeTaskView === "reverse" ? "revSummary" : "syncSummary";
+        appendLogs(boxId, snap.logs);
+
+        if (snap.running) {
+          setTaskBusy(true, `${snap.task} 运行中`);
+          state.pollTimer = setTimeout(pollTask, 800);
+        } else {
+          setTaskBusy(false, snap.error ? "上次失败" : "就绪");
+          const sumEl = $(sumId);
+          if (snap.error) {
+            sumEl.style.display = "block";
+            sumEl.textContent = `[${snap.error.code}] ${snap.error.message}`;
+          } else if (snap.result) {
+            sumEl.style.display = "block";
+            sumEl.textContent = JSON.stringify(snap.result, null, 2);
+            loadStatus();
+          }
+          state.pollTimer = null;
+        }
+      } catch (e) {
+        setTaskBusy(false, "就绪");
+        state.pollTimer = null;
+      }
+    }
+
+    async function startSyncTask(dryRun) {
+      const targets = Array.from(document.querySelectorAll("#syncTargets input[type=checkbox]:checked")).map((cb) => cb.value);
+      const body = {
+        targets: targets.length ? targets : null,
+        dry_run: dryRun,
+        full: state.rangeMode === "full",
+        since: state.rangeMode === "since" ? $("syncSince").value : null,
+        headless: $("optHeadless").checked,
+        include_reverse: $("optReverse").checked,
+      };
+      $("syncLogBox").innerHTML = "";
+      $("syncSummary").style.display = "none";
+      state.logOffset = 0;
+      state.activeTaskView = "sync";
+      try {
+        await api("/api/tasks/sync", { method: "POST", body: JSON.stringify(body) });
+        setTaskBusy(true, dryRun ? "预览中" : "同步中");
+        pollTask();
+      } catch (e) {
+        showToast(e.message);
+      }
+    }
+
+    $("btnDryRun").addEventListener("click", () => startSyncTask(true));
+    $("btnStartSync").addEventListener("click", () => startSyncTask(false));
+    $("btnRefreshStatus").addEventListener("click", loadStatus);
+    $("btnClearLog").addEventListener("click", () => {
+      $("syncLogBox").innerHTML = '<span class="log-empty">等待执行任务...</span>';
+      $("syncSummary").style.display = "none";
+    });
+
+    // Reverse sync
+    async function startReverseTask(dryRun) {
+      $("revLogBox").innerHTML = "";
+      $("revSummary").style.display = "none";
+      state.logOffset = 0;
+      state.activeTaskView = "reverse";
+      try {
+        await api("/api/tasks/reverse-sync", {
+          method: "POST",
+          body: JSON.stringify({
+            dry_run: dryRun,
+            full: $("revFull").checked,
+            headless: $("revHeadless").checked,
+          }),
+        });
+        setTaskBusy(true, "反向同步中");
+        pollTask();
+      } catch (e) {
+        showToast(e.message);
+      }
+    }
+
+    $("btnRevDryRun").addEventListener("click", () => startReverseTask(true));
+    $("btnRevStart").addEventListener("click", () => startReverseTask(false));
+
+    // FIT transform
+    $("btnFitConvert").addEventListener("click", async () => {
+      const input_path = $("fitInput").value.trim();
+      const output_path = $("fitOutput").value.trim();
+      if (!input_path) {
+        showToast("请输入 FIT 文件路径");
+        return;
+      }
+      try {
+        const res = await api("/api/fit/transform", {
+          method: "POST",
+          body: JSON.stringify({ input_path, output_path }),
+        });
+        const box = $("fitResult");
+        box.style.display = "block";
+        box.textContent = res.converted
+          ? `转换完成\n输出: ${res.output_path}`
+          : `无需转换（未检测到中国境内坐标）\n文件: ${res.input_path}`;
+        showToast(res.converted ? "转换完成" : "无需转换");
+      } catch (e) {
+        showToast("转换失败: " + e.message);
+      }
+    });
+
+    // Doctor
+    async function loadDoctor() {
+      const list = $("doctorList");
+      try {
+        const d = await api("/api/doctor");
+        list.innerHTML = "";
+        (d.checks || []).forEach((chk) => {
+          const row = document.createElement("div");
+          row.className = "check-row";
+          const cls = chk.ok ? "tag solid" : "tag";
+          const label = chk.ok ? "OK" : (chk.required !== false ? "FAIL" : "WARN");
+          row.innerHTML = `<span class="${cls}" style="text-align:center;">${label}</span><span>${chk.name}</span><span class="check-detail">${chk.detail}</span>`;
+          list.appendChild(row);
+        });
+      } catch (e) {
+        list.innerHTML = `<div class="check-row"><span class="tag">ERR</span><span>doctor</span><span class="check-detail">${e.message}</span></div>`;
+      }
+    }
+
+    $("btnRunDoctor").addEventListener("click", loadDoctor);
+    $("btnLiveCheck").addEventListener("click", async () => {
+      $("livePanel").style.display = "block";
+      $("liveResult").textContent = "正在查询 Strava / iGPSport API...";
+      try {
+        const s = await api("/api/status?live=1");
+        $("liveResult").textContent = JSON.stringify(s.live || { note: "未配置可直连 API 的平台" }, null, 2);
+      } catch (e) {
+        $("liveResult").textContent = "探测失败: " + e.message;
+      }
+    });
+
+    // Initial load
+    loadMeta();
+    loadStatus();
+  </script>
+</body>
+</html>

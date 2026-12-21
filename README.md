@@ -82,6 +82,7 @@ cyclesync sync
 | `cyclesync fit transform` | 将本地 FIT 文件坐标从 GCJ-02 转为 WGS84 | `cyclesync fit transform ./ride.fit --output ./ride_wgs84.fit --json` |
 | `cyclesync schema` | 导出所有子命令、参数和错误码的 JSON Schema | `cyclesync schema` |
 | `cyclesync mcp` | 启动 stdio JSON-RPC 2.0 MCP Server | `cyclesync mcp` |
+| `cyclesync gui` | 启动极简黑白本地 Web GUI（Windows 自动用 Edge/Chrome 独立窗口打开） | `cyclesync gui` |
 
 ---
 

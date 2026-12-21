@@ -37,10 +37,26 @@ jobs:
         run: |
           python -m unittest discover -s tests -v
 
-      - name: Build Windows executable
+      - name: Build Windows CLI executable
         shell: pwsh
         run: |
-          pyinstaller -F cyclesync/__main__.py --name cyclesync --collect-submodules cyclesync --noconfirm
+          pyinstaller -F cyclesync/__main__.py --name cyclesync `
+            --icon cyclesync/gui_static/icon.ico `
+            --version-file packaging/version_info_cli.txt `
+            --collect-submodules cyclesync `
+            --add-data "cyclesync/gui_static;cyclesync/gui_static" `
+            --noconfirm
+
+      - name: Build Windows GUI executable (windowed, no console)
+        shell: pwsh
+        run: |
+          pyinstaller -F cyclesync/gui_entry.py --name cyclesync-gui `
+            --noconsole `
+            --icon cyclesync/gui_static/icon.ico `
+            --version-file packaging/version_info_gui.txt `
+            --collect-submodules cyclesync `
+            --add-data "cyclesync/gui_static;cyclesync/gui_static" `
+            --noconfirm
 
       - name: Prepare package
         shell: pwsh
@@ -52,6 +68,7 @@ jobs:
           $packageName = "cyclesync_${refName}_Windows_x86_64"
           New-Item -ItemType Directory -Force -Path package | Out-Null
           Copy-Item dist/cyclesync.exe package/ -Force
+          Copy-Item dist/cyclesync-gui.exe package/ -Force
           if (Test-Path settings.ini.example) {
             Copy-Item settings.ini.example package/settings.ini -Force
           }
@@ -90,9 +107,16 @@ jobs:
         run: |
           python -m unittest discover -s tests -v
 
-      - name: Build Linux executable
+      - name: Build Linux CLI and GUI executables
         run: |
-          pyinstaller -F cyclesync/__main__.py --name cyclesync --collect-submodules cyclesync --noconfirm
+          pyinstaller -F cyclesync/__main__.py --name cyclesync \
+            --collect-submodules cyclesync \
+            --add-data "cyclesync/gui_static:cyclesync/gui_static" \
+            --noconfirm
+          pyinstaller -F cyclesync/gui_entry.py --name cyclesync-gui \
+            --collect-submodules cyclesync \
+            --add-data "cyclesync/gui_static:cyclesync/gui_static" \
+            --noconfirm
 
       - name: Prepare package
         run: |
@@ -100,7 +124,9 @@ jobs:
           PACKAGE_NAME="cyclesync_${REF_NAME}_Linux_x86_64"
           mkdir -p package
           cp dist/cyclesync package/
-          chmod +x package/cyclesync
+          cp dist/cyclesync-gui package/
+          cp cyclesync/gui_static/icon.png package/
+          chmod +x package/cyclesync package/cyclesync-gui
           if [ -f settings.ini.example ]; then
             cp settings.ini.example package/settings.ini
           fi

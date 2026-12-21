@@ -114,6 +114,13 @@ def get_cli_schema() -> Dict[str, Any]:
             },
             "schema": {"description": "Print this machine-readable CLI schema as JSON."},
             "mcp": {"description": "Start stdio JSON-RPC 2.0 MCP server for AI clients."},
+            "gui": {
+                "description": "Launch minimalist monochrome local Web GUI (standalone Edge/Chrome app window on Windows).",
+                "options": {
+                    "--port": {"type": "integer", "description": "Bind port on 127.0.0.1 (0 = auto free port)"},
+                    "--no-browser": {"type": "boolean", "description": "Do not auto-open browser window"},
+                },
+            },
         },
         "error_codes": {code.value: EXIT_CODE_MAP.get(code, 1) for code in ErrorCode},
     }
