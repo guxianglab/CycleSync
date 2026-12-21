@@ -89,7 +89,7 @@ def collect_status(cfg: AppConfig, *, live: bool = False) -> Dict[str, Any]:
             "xoss": {"enabled": cfg.xoss_enable_sync, "configured": is_configured_credential(cfg.xoss_username) and is_configured_credential(cfg.xoss_password)},
             "giant": {"enabled": cfg.giant_enable_sync, "configured": is_configured_credential(cfg.giant_username) and is_configured_credential(cfg.giant_password)},
             "igpsport": {"enabled": cfg.igpsport_enable_sync, "configured": is_configured_credential(cfg.igpsport_username) and is_configured_credential(cfg.igpsport_password)},
-            "garmin": {"enabled": cfg.garmin_enable_sync, "configured": is_configured_credential(cfg.garmin_username) and is_configured_credential(cfg.garmin_password)},
+            "garmin": {"enabled": cfg.garmin_enable_sync, "region": cfg.garmin_region, "configured": is_configured_credential(cfg.garmin_username) and is_configured_credential(cfg.garmin_password)},
             "strava": {"enabled": cfg.strava_enable_sync, "configured": bool(cfg.strava_client_id and cfg.strava_client_secret and cfg.strava_refresh_token)},
         },
         "storage": _summarize_storage_dir(cfg),

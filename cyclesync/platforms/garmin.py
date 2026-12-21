@@ -15,18 +15,50 @@ from cyclesync.platforms.common import (
 )
 from cyclesync.platforms.onelap import parse_onelap_activity_time
 from cyclesync.state import load_json_state
+from cyclesync.transform.fit_coord import cleanup_temp_file, get_strava_upload_path
 
 logger = logging.getLogger(__name__)
 
+GARMIN_REGIONS: Dict[str, str] = {
+    "cn": "connect.garmin.cn",
+    "global": "connect.garmin.com",
+}
 GARMIN_IMPORT_URL = "https://connect.garmin.cn/app/import-data"
 GARMIN_ACTIVITIES_URL = "https://connect.garmin.cn/modern/activities"
 GARMIN_USAGE_INDICATORS_API = "/gc-api/web-gateway/snapshot/usageIndicators"
 GARMIN_LOGIN_WAIT_SECONDS = 180
 
 
-def is_garmin_logged_in(tab) -> bool:
+def normalize_garmin_region(region: str = "cn") -> str:
+    """Normalize Garmin region identifier to 'cn' or 'global'."""
+    value = str(region or "cn").strip().lower()
+    if value in ("cn", "china", "zh", "zh-cn"):
+        return "cn"
+    if value in ("global", "com", "intl", "international", "en", "us"):
+        return "global"
+    raise CycleSyncError(
+        ErrorCode.CONFIG_INVALID,
+        f"不支持的 Garmin 区域: {region}，可选值: cn, global",
+        details={"region": region, "supported": ["cn", "global"]},
+    )
+
+
+def get_garmin_urls(region: str = "cn") -> Dict[str, str]:
+    """Return Garmin Connect host and page URLs for the specified region."""
+    normalized = normalize_garmin_region(region)
+    host = GARMIN_REGIONS[normalized]
+    return {
+        "region": normalized,
+        "host": host,
+        "import_url": f"https://{host}/app/import-data",
+        "activities_url": f"https://{host}/modern/activities",
+    }
+
+
+def is_garmin_logged_in(tab, region: str = "cn") -> bool:
+    urls = get_garmin_urls(region)
     current_url = (tab.url or "").lower()
-    if "connect.garmin.cn" not in current_url:
+    if urls["host"] not in current_url:
         return False
     if any(marker in current_url for marker in ["signin", "login", "sso"]):
         return False
@@ -38,10 +70,10 @@ def is_garmin_logged_in(tab) -> bool:
     return ("/app/import-data" in current_url) or ("/modern/" in current_url)
 
 
-def wait_garmin_login_success(tab, timeout: int = GARMIN_LOGIN_WAIT_SECONDS) -> bool:
+def wait_garmin_login_success(tab, timeout: int = GARMIN_LOGIN_WAIT_SECONDS, region: str = "cn") -> bool:
     end = time.time() + timeout
     while time.time() < end:
-        if is_garmin_logged_in(tab):
+        if is_garmin_logged_in(tab, region=region):
             return True
         time.sleep(1)
     return False
@@ -158,20 +190,23 @@ def login_garmin_browser(
     account: str,
     password: str,
     *,
+    region: str = "cn",
     non_interactive: bool = False,
     timeout: Optional[int] = None,
 ) -> Dict[str, str]:
-    """使用现有浏览器标签页登录 Garmin Connect 中国区。"""
-    logger.info("使用浏览器登录 Garmin Connect 中国区")
+    """使用现有浏览器标签页登录 Garmin Connect（中国区 cn / 国际区 global）。"""
+    urls = get_garmin_urls(region)
+    region_label = "中国区" if urls["region"] == "cn" else "国际区"
+    logger.info("使用浏览器登录 Garmin Connect %s (%s)", region_label, urls["host"])
     wait_timeout = timeout if timeout is not None else (25 if non_interactive else GARMIN_LOGIN_WAIT_SECONDS)
 
     try:
-        if is_garmin_logged_in(tab):
+        if is_garmin_logged_in(tab, region=urls["region"]):
             return {c["name"]: c["value"] for c in tab.cookies()}
 
-        tab.get(GARMIN_IMPORT_URL)
+        tab.get(urls["import_url"])
         time.sleep(4)
-        if is_garmin_logged_in(tab):
+        if is_garmin_logged_in(tab, region=urls["region"]):
             return {c["name"]: c["value"] for c in tab.cookies()}
 
         username_input = None
@@ -213,40 +248,45 @@ def login_garmin_browser(
                     login_button.click()
                 time.sleep(3)
 
-        if not wait_garmin_login_success(tab, timeout=wait_timeout):
+        if not wait_garmin_login_success(tab, timeout=wait_timeout, region=urls["region"]):
             hints = collect_garmin_login_hints(tab)
             code = ErrorCode.CAPTCHA_REQUIRED if non_interactive else ErrorCode.AUTH_FAILED
             raise CycleSyncError(
                 code,
-                "Garmin 登录超时，可能需要验证码或二次验证",
-                details={"platform": "garmin", "url": tab.url, "hints": hints},
+                f"Garmin ({region_label}) 登录超时，可能需要验证码或二次验证",
+                details={"platform": "garmin", "region": urls["region"], "url": tab.url, "hints": hints},
             )
 
-        logger.info("Garmin 登录成功")
+        logger.info("Garmin %s 登录成功", region_label)
         return {c["name"]: c["value"] for c in tab.cookies()}
     except CycleSyncError:
         raise
     except Exception as exc:
         logger.error("Garmin 浏览器登录失败: %s", exc)
-        raise CycleSyncError(ErrorCode.AUTH_FAILED, f"Garmin 浏览器登录失败: {exc}", details={"platform": "garmin"}) from exc
+        raise CycleSyncError(
+            ErrorCode.AUTH_FAILED,
+            f"Garmin 浏览器登录失败: {exc}",
+            details={"platform": "garmin", "region": urls["region"]},
+        ) from exc
 
 
-def get_latest_activity_garmin(tab) -> Optional[Dict[str, Any]]:
-    """从 Garmin Connect 获取最新活动时间。"""
-    logger.info("正在从 Garmin Connect 获取最新活动记录...")
+def get_latest_activity_garmin(tab, *, region: str = "cn") -> Optional[Dict[str, Any]]:
+    """从 Garmin Connect（中国区 cn / 国际区 global）获取最新活动时间。"""
+    urls = get_garmin_urls(region)
+    logger.info("正在从 Garmin Connect (%s) 获取最新活动记录...", urls["host"])
     try:
-        if not is_garmin_logged_in(tab):
-            tab.get(GARMIN_ACTIVITIES_URL)
+        if not is_garmin_logged_in(tab, region=urls["region"]):
+            tab.get(urls["activities_url"])
             time.sleep(4)
-            if not is_garmin_logged_in(tab):
+            if not is_garmin_logged_in(tab, region=urls["region"]):
                 return None
         elif "/modern/activities" not in (tab.url or ""):
-            tab.get(GARMIN_ACTIVITIES_URL)
+            tab.get(urls["activities_url"])
             time.sleep(4)
 
         try:
             tab.listen.start("usageIndicators")
-            tab.get(GARMIN_IMPORT_URL)
+            tab.get(urls["import_url"])
             for pkt in list(tab.listen.steps(timeout=15)):
                 if "usageIndicators" not in (pkt.url or ""):
                     continue
@@ -438,22 +478,41 @@ def upload_files_to_garmin(
     *,
     account: str = "",
     password: str = "",
+    region: str = "cn",
+    gcj02_to_wgs84: Optional[bool] = None,
     max_upload_files: int = 0,
     default_batch_size: int = 5,
     state_file: Optional[str] = None,
     non_interactive: bool = False,
 ) -> bool:
-    """上传文件到 Garmin Connect 中国区。"""
-    logger.info("===== 开始上传文件到 Garmin Connect =====")
-    try:
-        if not is_garmin_logged_in(tab):
-            login_garmin_browser(tab, account, password, non_interactive=non_interactive)
+    """上传文件到 Garmin Connect（中国区 cn / 国际区 global）。
 
-        upload_files = sort_garmin_upload_files_chronologically(valid_files, state_file=state_file)
+    国际区默认自动将 OneLap FIT 坐标从 GCJ-02 转换为 WGS84。
+    """
+    urls = get_garmin_urls(region)
+    convert_coords = (urls["region"] == "global") if gcj02_to_wgs84 is None else bool(gcj02_to_wgs84)
+    logger.info("===== 开始上传文件到 Garmin Connect (%s) =====", urls["host"])
+    temp_pairs: List[tuple[str, str]] = []
+    try:
+        if not is_garmin_logged_in(tab, region=urls["region"]):
+            login_garmin_browser(tab, account, password, region=urls["region"], non_interactive=non_interactive)
+
+        ordered_files = sort_garmin_upload_files_chronologically(valid_files, state_file=state_file)
+        upload_files: List[str] = []
+        for original_path in ordered_files:
+            if convert_coords and original_path.lower().endswith(".fit"):
+                converted_path = get_strava_upload_path(original_path, enable_conversion=True)
+                if converted_path != original_path:
+                    logger.info("[Garmin] 已转换 WGS84 坐标: %s", os.path.basename(original_path))
+                    temp_pairs.append((converted_path, original_path))
+                upload_files.append(converted_path)
+            else:
+                upload_files.append(original_path)
+
         batch_size = max_upload_files if max_upload_files and max_upload_files > 0 else default_batch_size
 
         for batch in batch_files(upload_files, batch_size):
-            tab.get(GARMIN_IMPORT_URL)
+            tab.get(urls["import_url"])
             time.sleep(4)
             file_input = find_garmin_file_input(tab)
             if not file_input:
@@ -476,8 +535,11 @@ def upload_files_to_garmin(
             if result != "success":
                 return False
 
-        logger.info("===== Garmin Connect 文件上传流程完成 =====")
+        logger.info("===== Garmin Connect (%s) 文件上传流程完成 =====", urls["host"])
         return True
     except Exception as exc:
         logger.error("上传到 Garmin Connect 失败: %s", exc)
         return False
+    finally:
+        for temp_path, original_path in temp_pairs:
+            cleanup_temp_file(temp_path, original_path)

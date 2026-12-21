@@ -187,9 +187,15 @@ def _determine_benchmark(
     if not latest_sync_activity and "garmin" in targets and is_configured_credential(cfg.garmin_username) and is_configured_credential(cfg.garmin_password):
         logger.info("尝试使用 Garmin 作为同步基准...")
         try:
-            login_garmin_browser(tab, cfg.garmin_username, cfg.garmin_password, non_interactive=non_interactive)
+            login_garmin_browser(
+                tab,
+                cfg.garmin_username,
+                cfg.garmin_password,
+                region=cfg.garmin_region,
+                non_interactive=non_interactive,
+            )
             garmin_login_ok = True
-            result = get_latest_activity_garmin(tab)
+            result = get_latest_activity_garmin(tab, region=cfg.garmin_region)
             if result:
                 latest_sync_activity = result
                 benchmark_platform = "garmin"
@@ -280,13 +286,21 @@ def _upload_to_targets(
                 continue
             try:
                 if not garmin_login_ok:
-                    login_garmin_browser(tab, cfg.garmin_username, cfg.garmin_password, non_interactive=non_interactive)
+                    login_garmin_browser(
+                        tab,
+                        cfg.garmin_username,
+                        cfg.garmin_password,
+                        region=cfg.garmin_region,
+                        non_interactive=non_interactive,
+                    )
                     garmin_login_ok = True
                 ok = upload_files_to_garmin(
                     tab,
                     valid_files,
                     account=cfg.garmin_username,
                     password=cfg.garmin_password,
+                    region=cfg.garmin_region,
+                    gcj02_to_wgs84=cfg.garmin_gcj02_to_wgs84,
                     max_upload_files=cfg.garmin_max_upload_files,
                     default_batch_size=cfg.max_files_per_batch,
                     state_file=cfg.onelap_download_state_file,
@@ -540,7 +554,7 @@ def run_forward_sync(
                     latest_igp = get_latest_activity_igpsport(tab)
                     verification["igpsport"] = latest_igp.get("activity_date") if latest_igp else None
                 elif "garmin" in target_list:
-                    latest_garmin = get_latest_activity_garmin(tab)
+                    latest_garmin = get_latest_activity_garmin(tab, region=cfg.garmin_region)
                     verification["garmin"] = latest_garmin.get("activity_date") if latest_garmin else None
 
             # Step 10: Reverse sync (iGPSport -> OneLap)

@@ -9,7 +9,7 @@
 ## 核心特性
 
 - **多平台增量同步**
-  - **正向同步**：从 **OneLap（顽鹿）** 拉取运动记录，按基准时间增量同步至 **行者（XOSS）**、**捷安特骑行（Giant）**、**iGPSport**、**Garmin Connect 中国区**、**Strava**。
+  - **正向同步**：从 **OneLap（顽鹿）** 拉取运动记录，按基准时间增量同步至 **行者（XOSS）**、**捷安特骑行（Giant）**、**iGPSport**、**Garmin Connect（中国区 `cn` / 国际区 `global`）**、**Strava**。
   - **反向同步**：支持 **iGPSport → OneLap** 增量补录。
   - **分步控制**：支持单独执行下载（`download`）、上传本地文件（`upload`）、指定目标平台（`--targets`）、自定义基准时间（`--since`）及预览模式（`--dry-run`）。
 - **AI-Native CLI（`cyclesync`）**
@@ -138,7 +138,7 @@ cyclesync sync
 1. **XOSS（行者）**
 2. **iGPSport**
 3. **Giant（捷安特）**
-4. **Garmin Connect 中国区**
+4. **Garmin Connect（中国区 `cn` / 国际区 `global`）**（在 `[garmin]` 配置 `region = global` 时默认自动将 FIT 坐标从 GCJ-02 转为 WGS84）
 5. **Strava**
 
 ### Strava OAuth 2.0 授权

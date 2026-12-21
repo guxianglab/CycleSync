@@ -79,6 +79,38 @@ class TestPlatformsAndTransform(unittest.TestCase):
         ordered = sort_garmin_upload_files_chronologically(files)
         self.assertEqual(ordered, ["/tmp/2026-07-01_ride.fit", "/tmp/2026-07-03_ride.fit", "/tmp/2026-07-05_ride.fit"])
 
+    def test_garmin_region_urls_and_login_check(self):
+        from cyclesync.errors import CycleSyncError
+        from cyclesync.platforms.garmin import get_garmin_urls, is_garmin_logged_in, normalize_garmin_region
+
+        self.assertEqual(normalize_garmin_region("cn"), "cn")
+        self.assertEqual(normalize_garmin_region("china"), "cn")
+        self.assertEqual(normalize_garmin_region("global"), "global")
+        self.assertEqual(normalize_garmin_region("com"), "global")
+        self.assertEqual(normalize_garmin_region("intl"), "global")
+        with self.assertRaises(CycleSyncError):
+            normalize_garmin_region("mars")
+
+        cn_urls = get_garmin_urls("cn")
+        self.assertEqual(cn_urls["import_url"], "https://connect.garmin.cn/app/import-data")
+        self.assertEqual(cn_urls["activities_url"], "https://connect.garmin.cn/modern/activities")
+
+        global_urls = get_garmin_urls("global")
+        self.assertEqual(global_urls["import_url"], "https://connect.garmin.com/app/import-data")
+        self.assertEqual(global_urls["activities_url"], "https://connect.garmin.com/modern/activities")
+
+        class FakeTab:
+            def __init__(self, url):
+                self.url = url
+
+            def ele(self, selector, timeout=1):
+                return None
+
+        self.assertTrue(is_garmin_logged_in(FakeTab("https://connect.garmin.com/modern/home"), region="global"))
+        self.assertFalse(is_garmin_logged_in(FakeTab("https://connect.garmin.com/modern/home"), region="cn"))
+        self.assertFalse(is_garmin_logged_in(FakeTab("https://sso.garmin.com/sso/signin"), region="global"))
+        self.assertTrue(is_garmin_logged_in(FakeTab("https://connect.garmin.cn/app/import-data"), region="cn"))
+
     def test_igpsport_time_parsing(self):
         dt = parse_igpsport_activity_time({"startTime": "2026.07.04"})
         self.assertEqual(dt, datetime(2026, 7, 4, 0, 0, 0))

@@ -62,6 +62,26 @@ class TestConfigAndState(unittest.TestCase):
             self.assertFalse(validation["valid"])
             self.assertTrue(any(e["section"] == "xoss" for e in validation["errors"]))
 
+    def test_garmin_region_config_and_validation(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            cfg_path = os.path.join(tmpdir, "settings.ini")
+            init_config_file(cfg_path)
+            update_ini_values(
+                cfg_path,
+                "garmin",
+                {"enable_sync": "true", "username": "user@example.com", "password": "realpassword", "region": "global"},
+            )
+            cfg = load_config(cfg_path)
+            self.assertEqual(cfg.garmin_region, "global")
+            self.assertTrue(cfg.to_masked_dict()["garmin"]["gcj02_to_wgs84"])
+            self.assertTrue(validate_config(cfg)["valid"])
+
+            update_ini_values(cfg_path, "garmin", {"region": "invalid_region"})
+            bad_cfg = load_config(cfg_path)
+            bad_val = validate_config(bad_cfg)
+            self.assertFalse(bad_val["valid"])
+            self.assertTrue(any(e["field"] == "region" for e in bad_val["errors"]))
+
     def test_state_persistence(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             state_path = os.path.join(tmpdir, "onelap_download_state.json")

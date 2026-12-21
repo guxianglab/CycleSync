@@ -56,6 +56,10 @@ enable_sync = false
 username =
 password =
 enable_sync = false
+# 区域：cn（中国区 connect.garmin.cn）或 global（国际区 connect.garmin.com）
+region = cn
+# 留空时自动按区域决定（global 默认 true，cn 默认 false）
+# gcj02_to_wgs84 = false
 # Garmin 每批最多上传文件数；0 表示使用 [sync] max_files_per_batch
 max_upload_files = 0
 
@@ -203,6 +207,8 @@ class AppConfig:
     garmin_username: str = ""
     garmin_password: str = ""
     garmin_enable_sync: bool = False
+    garmin_region: str = "cn"
+    garmin_gcj02_to_wgs84: Optional[bool] = None
     garmin_max_upload_files: int = 0
 
     # [strava]
@@ -316,6 +322,8 @@ class AppConfig:
             },
             "garmin": {
                 "enable_sync": self.garmin_enable_sync,
+                "region": self.garmin_region,
+                "gcj02_to_wgs84": (self.garmin_region == "global") if self.garmin_gcj02_to_wgs84 is None else self.garmin_gcj02_to_wgs84,
                 "username": self.garmin_username,
                 "password": mask_value("password", self.garmin_password),
                 "max_upload_files": self.garmin_max_upload_files,
@@ -396,6 +404,17 @@ def load_config(config_path: Optional[str] = None, required: bool = False) -> Ap
     cfg.garmin_username = parser.get("garmin", "username", fallback="").strip()
     cfg.garmin_password = parser.get("garmin", "password", fallback="").strip()
     cfg.garmin_enable_sync = parser.getboolean("garmin", "enable_sync", fallback=False)
+    raw_garmin_region = parser.get("garmin", "region", fallback="cn").strip().lower()
+    if raw_garmin_region in ("global", "com", "intl", "international", "en", "us"):
+        cfg.garmin_region = "global"
+    elif raw_garmin_region in ("", "cn", "china", "zh", "zh-cn"):
+        cfg.garmin_region = "cn"
+    else:
+        cfg.garmin_region = raw_garmin_region
+    if parser.has_option("garmin", "gcj02_to_wgs84") and parser.get("garmin", "gcj02_to_wgs84").strip():
+        cfg.garmin_gcj02_to_wgs84 = parser.getboolean("garmin", "gcj02_to_wgs84")
+    else:
+        cfg.garmin_gcj02_to_wgs84 = None
     cfg.garmin_max_upload_files = parser.getint("garmin", "max_upload_files", fallback=0)
 
     cfg.strava_enable_sync = parser.getboolean("strava", "enable_sync", fallback=False)
@@ -515,6 +534,13 @@ def validate_config(cfg: AppConfig) -> Dict[str, Any]:
                     "field": "username/password",
                     "message": f"[{section}] 已启用同步，但账号或密码未配置/仍为占位值",
                 })
+
+    if cfg.garmin_region not in ("cn", "global"):
+        errors.append({
+            "section": "garmin",
+            "field": "region",
+            "message": f"[garmin] region 无效: {cfg.garmin_region}，可选值: cn, global",
+        })
 
     if cfg.strava_enable_sync:
         if not cfg.strava_client_id or not cfg.strava_client_secret:
