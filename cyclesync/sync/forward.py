@@ -15,6 +15,11 @@ from cyclesync.platforms.garmin import (
     login_garmin_browser,
     upload_files_to_garmin,
 )
+from cyclesync.platforms.garmin_auth import (
+    get_latest_activity_garmin_api,
+    has_garmin_tokens,
+    upload_files_to_garmin_api,
+)
 from cyclesync.platforms.giant import (
     get_latest_activity_giant,
     login_giant_browser,
@@ -183,25 +188,35 @@ def _determine_benchmark(
         except Exception as exc:
             logger.error("Giant 获取基准失败: %s", exc)
 
-    # Priority 4: Garmin
-    if not latest_sync_activity and "garmin" in targets and is_configured_credential(cfg.garmin_username) and is_configured_credential(cfg.garmin_password):
-        logger.info("尝试使用 Garmin 作为同步基准...")
-        try:
-            login_garmin_browser(
-                tab,
-                cfg.garmin_username,
-                cfg.garmin_password,
-                region=cfg.garmin_region,
-                non_interactive=non_interactive,
-            )
-            garmin_login_ok = True
-            result = get_latest_activity_garmin(tab, region=cfg.garmin_region)
-            if result:
-                latest_sync_activity = result
-                benchmark_platform = "garmin"
-        except Exception as exc:
-            logger.error("Garmin 获取基准失败: %s", exc)
-            garmin_login_ok = False
+    # Priority 4: Garmin (prefer browserless OAuth API when tokens exist)
+    if not latest_sync_activity and "garmin" in targets:
+        if has_garmin_tokens(cfg.state_dir, cfg.garmin_region):
+            logger.info("尝试使用 Garmin OAuth API 作为同步基准...")
+            try:
+                result = get_latest_activity_garmin_api(cfg.state_dir, region=cfg.garmin_region)
+                if result:
+                    latest_sync_activity = result
+                    benchmark_platform = "garmin"
+            except Exception as exc:
+                logger.warning("Garmin API 获取基准失败，将回退浏览器方式: %s", exc)
+        if not latest_sync_activity and is_configured_credential(cfg.garmin_username) and is_configured_credential(cfg.garmin_password):
+            logger.info("尝试使用 Garmin 浏览器登录作为同步基准...")
+            try:
+                login_garmin_browser(
+                    tab,
+                    cfg.garmin_username,
+                    cfg.garmin_password,
+                    region=cfg.garmin_region,
+                    non_interactive=non_interactive,
+                )
+                garmin_login_ok = True
+                result = get_latest_activity_garmin(tab, region=cfg.garmin_region)
+                if result:
+                    latest_sync_activity = result
+                    benchmark_platform = "garmin"
+            except Exception as exc:
+                logger.error("Garmin 获取基准失败: %s", exc)
+                garmin_login_ok = False
 
     # Priority 5: Strava
     if not latest_sync_activity and "strava" in targets and cfg.strava_client_id and cfg.strava_client_secret and cfg.strava_refresh_token:
@@ -281,6 +296,21 @@ def _upload_to_targets(
                 results["igpsport"] = {"status": "failed", "error": str(exc)}
 
         elif target == "garmin":
+            if has_garmin_tokens(cfg.state_dir, cfg.garmin_region):
+                try:
+                    res = upload_files_to_garmin_api(
+                        valid_files,
+                        cfg.state_dir,
+                        region=cfg.garmin_region,
+                        gcj02_to_wgs84=cfg.garmin_gcj02_to_wgs84,
+                    )
+                    results["garmin"] = {"status": "ok" if res.get("ok") else "failed", **res}
+                    continue
+                except Exception as exc:
+                    logger.warning("Garmin API 上传失败，尝试回退浏览器方式: %s", exc)
+                    if tab is None:
+                        results["garmin"] = {"status": "failed", "error": str(exc)}
+                        continue
             if not (is_configured_credential(cfg.garmin_username) and is_configured_credential(cfg.garmin_password)):
                 results["garmin"] = {"status": "skipped", "reason": "not_configured"}
                 continue
@@ -306,7 +336,7 @@ def _upload_to_targets(
                     state_file=cfg.onelap_download_state_file,
                     non_interactive=non_interactive,
                 )
-                results["garmin"] = {"status": "ok" if ok else "failed", "files": len(valid_files)}
+                results["garmin"] = {"status": "ok" if ok else "failed", "files": len(valid_files), "mode": "browser"}
             except Exception as exc:
                 results["garmin"] = {"status": "failed", "error": str(exc)}
 
@@ -440,7 +470,10 @@ def run_upload(
             "results": {},
         }
 
-    needs_browser = any(t != "strava" for t in target_list)
+    needs_browser = any(
+        t != "strava" and not (t == "garmin" and has_garmin_tokens(cfg.state_dir, cfg.garmin_region))
+        for t in target_list
+    )
     use_headless = cfg.headless_mode if headless is None else headless
 
     if needs_browser:
@@ -554,7 +587,10 @@ def run_forward_sync(
                     latest_igp = get_latest_activity_igpsport(tab)
                     verification["igpsport"] = latest_igp.get("activity_date") if latest_igp else None
                 elif "garmin" in target_list:
-                    latest_garmin = get_latest_activity_garmin(tab, region=cfg.garmin_region)
+                    if has_garmin_tokens(cfg.state_dir, cfg.garmin_region):
+                        latest_garmin = get_latest_activity_garmin_api(cfg.state_dir, region=cfg.garmin_region)
+                    else:
+                        latest_garmin = get_latest_activity_garmin(tab, region=cfg.garmin_region)
                     verification["garmin"] = latest_garmin.get("activity_date") if latest_garmin else None
 
             # Step 10: Reverse sync (iGPSport -> OneLap)

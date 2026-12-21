@@ -19,6 +19,12 @@ from cyclesync.config import (
 )
 from cyclesync.errors import CycleSyncError, ErrorCode
 from cyclesync.output import build_error_response, build_response, configure_logging, emit_output
+from cyclesync.platforms.garmin_auth import (
+    get_garmin_token_status,
+    get_latest_activity_garmin_api,
+    get_valid_garmin_access_token,
+    run_garmin_browser_auth_flow,
+)
 from cyclesync.platforms.strava import (
     get_latest_activity_strava,
     refresh_strava_token_if_needed,
@@ -125,6 +131,24 @@ def build_parser() -> argparse.ArgumentParser:
     p_cfg_init = cfg_sub.add_parser("init", help="Create settings.ini from template")
     _add_common_options(p_cfg_init, is_subparser=True)
     p_cfg_init.add_argument("--force", action="store_true", help="Overwrite existing settings.ini")
+
+    # garmin
+    p_garmin = subparsers.add_parser("garmin", help="Garmin Connect OAuth token and API utilities")
+    _add_common_options(p_garmin, is_subparser=True)
+    garmin_sub = p_garmin.add_subparsers(dest="garmin_command", metavar="ACTION")
+
+    p_gm_auth = garmin_sub.add_parser("auth", help="Run one-time browser auth to save persistent Garmin OAuth tokens")
+    _add_common_options(p_gm_auth, is_subparser=True)
+    p_gm_auth.add_argument("--ticket", help="Garmin SSO ticket (ST-...) or redirect URL")
+    p_gm_auth.add_argument("--region", choices=["cn", "global"], help="Override [garmin] region (cn or global)")
+
+    p_gm_test = garmin_sub.add_parser("test", help="Verify and refresh saved Garmin OAuth tokens")
+    _add_common_options(p_gm_test, is_subparser=True)
+    p_gm_test.add_argument("--region", choices=["cn", "global"], help="Override [garmin] region (cn or global)")
+
+    p_gm_latest = garmin_sub.add_parser("latest", help="Fetch latest Garmin activity via HTTP API (no browser)")
+    _add_common_options(p_gm_latest, is_subparser=True)
+    p_gm_latest.add_argument("--region", choices=["cn", "global"], help="Override [garmin] region (cn or global)")
 
     # strava
     p_strava = subparsers.add_parser("strava", help="Strava OAuth and testing utilities")
@@ -250,6 +274,29 @@ def _execute_command(args: argparse.Namespace) -> tuple[str, Any]:
             path, created = init_config_file(resolved, force=bool(args.force))
             return "config init", {"config_path": path, "created": created}
         raise CycleSyncError(ErrorCode.INVALID_ARGUMENT, "请指定 config 子命令: show | get | set | validate | init")
+
+    if cmd == "garmin":
+        sub = args.garmin_command
+        cfg = load_config(config_path)
+        region = getattr(args, "region", None) or cfg.garmin_region
+        if sub == "auth":
+            res = run_garmin_browser_auth_flow(
+                cfg.state_dir,
+                region=region,
+                ticket=args.ticket,
+                non_interactive=non_interactive,
+                headless=False if headless is None else headless,
+            )
+            return "garmin auth", res
+        if sub == "test":
+            get_valid_garmin_access_token(cfg.state_dir, region)
+            status = get_garmin_token_status(cfg.state_dir, region)
+            status["ok"] = True
+            return "garmin test", status
+        if sub == "latest":
+            latest = get_latest_activity_garmin_api(cfg.state_dir, region=region)
+            return "garmin latest", {"region": region, "latest": latest}
+        raise CycleSyncError(ErrorCode.INVALID_ARGUMENT, "请指定 garmin 子命令: auth | test | latest")
 
     if cmd == "strava":
         sub = args.strava_command

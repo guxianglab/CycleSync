@@ -32,6 +32,11 @@ from cyclesync.config import (
 )
 from cyclesync.errors import CycleSyncError, ErrorCode
 from cyclesync.output import configure_logging
+from cyclesync.platforms.garmin_auth import (
+    build_garmin_sso_embed_url,
+    get_garmin_token_status,
+    save_garmin_tokens_from_ticket,
+)
 from cyclesync.platforms.strava import (
     build_strava_auth_url,
     run_strava_auth_flow,
@@ -243,6 +248,7 @@ def _config_response(config_path: str) -> Dict[str, Any]:
         "config_exists": cfg.config_exists,
         "config": masked,
         "has_secrets": has_secrets,
+        "garmin_token_status": get_garmin_token_status(cfg.state_dir, cfg.garmin_region),
         "validation": validate_config(cfg),
     }
 
@@ -361,6 +367,23 @@ def _build_handler_class(config_path: str, task_manager: TaskManager):
                 if path == "/api/config/init":
                     created_path, created = init_config_file(config_path, force=bool(body.get("force", False)))
                     self._send_json({"ok": True, "data": {"config_path": created_path, "created": created, **_config_response(created_path)}})
+                    return
+
+                if path == "/api/garmin/auth-url":
+                    cfg = load_config(config_path)
+                    region = str(body.get("region") or cfg.garmin_region or "cn").strip().lower()
+                    auth_url = build_garmin_sso_embed_url(region)
+                    self._send_json({"ok": True, "data": {"auth_url": auth_url, "region": region}})
+                    return
+
+                if path == "/api/garmin/exchange":
+                    cfg = load_config(config_path)
+                    region = str(body.get("region") or cfg.garmin_region or "cn").strip().lower()
+                    ticket = str(body.get("ticket") or "").strip()
+                    if not ticket:
+                        raise CycleSyncError(ErrorCode.INVALID_ARGUMENT, "请输入登录后的 URL 或 ticket (ST-...)")
+                    res = save_garmin_tokens_from_ticket(cfg.state_dir, ticket, region=region)
+                    self._send_json({"ok": True, "data": res})
                     return
 
                 if path == "/api/strava/auth-url":

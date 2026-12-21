@@ -102,8 +102,28 @@ def _compute_window_geometry(headless: bool) -> tuple[int, int, int]:
         return 960, 1080, 960
 
 
-def create_browser_page(headless: bool = False):
-    """Create and configure a DrissionPage ChromiumPage instance."""
+def get_default_browser_profile_dir() -> str:
+    """Return persistent browser profile directory under CycleSync state dir."""
+    env_override = os.environ.get("CYCLESYNC_BROWSER_PROFILE", "").strip()
+    if env_override:
+        return os.path.abspath(env_override)
+    from cyclesync.config import get_default_state_dir
+
+    return os.path.join(get_default_state_dir(), "browser_profile")
+
+
+def create_browser_page(
+    headless: bool = False,
+    *,
+    profile_dir: Optional[str] = None,
+    incognito: Optional[bool] = None,
+):
+    """Create and configure a DrissionPage ChromiumPage instance.
+
+    By default uses a persistent browser profile so login cookies/sessions
+    for OneLap, XOSS, Giant, iGPSport, and Garmin survive across runs.
+    Set incognito=True or CYCLESYNC_BROWSER_INCOGNITO=1 to force incognito mode.
+    """
     try:
         from DrissionPage import ChromiumOptions, ChromiumPage
     except ImportError as exc:
@@ -113,10 +133,24 @@ def create_browser_page(headless: bool = False):
             details={"package": "DrissionPage"},
         ) from exc
 
+    use_incognito = (
+        bool(incognito)
+        if incognito is not None
+        else os.environ.get("CYCLESYNC_BROWSER_INCOGNITO", "").strip().lower() in ("1", "true", "yes")
+    )
+
     width, height, x_pos = _compute_window_geometry(headless)
 
     options = ChromiumOptions()
-    options.incognito()
+    if use_incognito:
+        options.incognito()
+        logger.info("浏览器使用无痕模式（incognito）")
+    else:
+        resolved_profile = os.path.abspath(profile_dir) if profile_dir else get_default_browser_profile_dir()
+        os.makedirs(resolved_profile, exist_ok=True)
+        options.set_user_data_path(resolved_profile)
+        logger.info("浏览器使用持久化 Profile: %s", resolved_profile)
+
     options.set_argument("--no-sandbox")
     options.set_argument("--disable-dev-shm-usage")
     options.set_argument("--disable-web-security")
@@ -153,9 +187,14 @@ def create_browser_page(headless: bool = False):
 
 
 @contextmanager
-def browser_session(headless: bool = False) -> Iterator[object]:
+def browser_session(
+    headless: bool = False,
+    *,
+    profile_dir: Optional[str] = None,
+    incognito: Optional[bool] = None,
+) -> Iterator[object]:
     """Context manager that guarantees ChromiumPage cleanup."""
-    tab = create_browser_page(headless=headless)
+    tab = create_browser_page(headless=headless, profile_dir=profile_dir, incognito=incognito)
     try:
         yield tab
     finally:

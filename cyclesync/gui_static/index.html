@@ -827,6 +827,17 @@
                 <input type="number" id="garmin_max_upload_files" min="0" value="0">
               </div>
             </div>
+            <div class="oauth-box">
+              <div style="font-size:12px; color:var(--fg-muted);" id="garminAuthState">OAuth Token 状态：检查中...</div>
+              <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+                <button type="button" class="btn" id="btnGarminAuthUrl">1. 获取登录链接</button>
+                <input type="text" id="garminTicket" class="mono" style="flex:1; min-width:220px;" placeholder="2. 登录后粘贴 URL 或 ticket (ST-...)">
+                <button type="button" class="btn btn-primary" id="btnGarminExchange">绑定</button>
+              </div>
+              <div id="garminAuthLinkWrap" style="display:none; font-size:12px; word-break:break-all;">
+                <a id="garminAuthLink" href="#" target="_blank" style="color:var(--fg);">在浏览器打开 Garmin SSO 登录页</a>
+              </div>
+            </div>
           </div>
 
           <div class="platform-card">
@@ -1136,6 +1147,10 @@
           b.classList.toggle("active", b.dataset.region === state.garminRegion);
         });
         setVal("garmin_max_upload_files", c.garmin?.max_upload_files ?? 0);
+        const gmToken = data.garmin_token_status || {};
+        $("garminAuthState").textContent = gmToken.has_oauth1
+          ? `OAuth Token 状态：已绑定（region: ${gmToken.region || state.garminRegion}，后续同步免弹浏览器）`
+          : `OAuth Token 状态：未绑定（绑定后可免弹浏览器自动同步）`;
 
         setChk("strava_enable_sync", c.strava?.enable_sync);
         setVal("strava_client_id", c.strava?.client_id);
@@ -1220,6 +1235,38 @@
         await loadStatus();
       } catch (e) {
         showToast("保存失败: " + e.message);
+      }
+    });
+
+    // Garmin OAuth
+    $("btnGarminAuthUrl").addEventListener("click", async () => {
+      try {
+        const res = await api("/api/garmin/auth-url", {
+          method: "POST",
+          body: JSON.stringify({ region: state.garminRegion }),
+        });
+        $("garminAuthLink").href = res.auth_url;
+        $("garminAuthLinkWrap").style.display = "block";
+        window.open(res.auth_url, "_blank");
+        showToast("已生成 Garmin 登录链接");
+      } catch (e) {
+        showToast(e.message);
+      }
+    });
+
+    $("btnGarminExchange").addEventListener("click", async () => {
+      try {
+        const ticket = $("garminTicket").value.trim();
+        const res = await api("/api/garmin/exchange", {
+          method: "POST",
+          body: JSON.stringify({ ticket, region: state.garminRegion }),
+        });
+        showToast(`Garmin 绑定成功 (${res.region})`);
+        $("garminTicket").value = "";
+        await loadConfig();
+        await loadStatus();
+      } catch (e) {
+        showToast("绑定失败: " + e.message);
       }
     });
 

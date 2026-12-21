@@ -117,6 +117,7 @@ def format_human_envelope(envelope: Dict[str, Any]) -> str:
         targets = ", ".join(data.get("enabled_forward_targets") or []) or "(none)"
         dl = data.get("onelap_download_state") or {}
         st = data.get("strava_state") or {}
+        gm = ((data.get("platforms") or {}).get("garmin") or {}).get("oauth") or {}
         storage = data.get("storage") or {}
         lines = [
             f"CycleSync v{data.get('version', __version__)}",
@@ -125,6 +126,7 @@ def format_human_envelope(envelope: Dict[str, Any]) -> str:
             f"  Reverse:  {'enabled' if (data.get('reverse_sync') or {}).get('enabled') else 'disabled'}",
             f"  Storage:  {storage.get('path')} ({storage.get('activity_file_count', 0)} files)",
             f"  OneLap:   {dl.get('downloaded_records', 0)} downloaded (latest: {dl.get('latest_activity_time') or 'N/A'})",
+            f"  Garmin:   region={((data.get('platforms') or {}).get('garmin') or {}).get('region', 'cn')} (token: {'ready' if gm.get('has_oauth1') else 'not ready'})",
             f"  Strava:   {st.get('uploaded_records', 0)} uploaded (token: {'valid' if st.get('token_valid') else 'not ready'})",
         ]
         if data.get("live"):
@@ -189,6 +191,18 @@ def format_human_envelope(envelope: Dict[str, Any]) -> str:
         if data.get("converted"):
             return f"Converted: {data.get('input_path')} -> {data.get('output_path')}"
         return f"Unchanged (no China coordinates): {data.get('input_path')}"
+
+    if cmd == "garmin auth":
+        return f"Garmin OAuth authorized (region: {data.get('region')}, token saved: {data.get('token_file')})"
+
+    if cmd == "garmin test":
+        return f"Garmin OAuth token OK (region: {data.get('region')}, oauth2_valid: {data.get('oauth2_valid')})"
+
+    if cmd == "garmin latest":
+        latest = data.get("latest")
+        if not latest:
+            return f"Garmin latest activity ({data.get('region', 'cn')}): none"
+        return f"Garmin latest activity ({data.get('region', 'cn')}): {latest.get('activity_date')} ({latest.get('name', '')})"
 
     if cmd == "strava test":
         return f"Strava token OK (athlete: {data.get('athlete_name') or data.get('athlete_id') or 'unknown'})"

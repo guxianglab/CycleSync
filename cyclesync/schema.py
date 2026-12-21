@@ -12,7 +12,7 @@ def get_cli_schema() -> Dict[str, Any]:
     return {
         "name": "cyclesync",
         "version": __version__,
-        "description": "AI-callable CLI and MCP server for syncing cycling workouts between OneLap, XOSS, Giant, iGPSport, Garmin Connect China, and Strava.",
+        "description": "AI-callable CLI and MCP server for syncing cycling workouts between OneLap, XOSS, Giant, iGPSport, Garmin Connect (CN/Global), and Strava.",
         "conventions": {
             "json_output_flag": "--json",
             "json_output_env": "CYCLESYNC_OUTPUT=json",
@@ -76,7 +76,7 @@ def get_cli_schema() -> Dict[str, Any]:
             "status": {
                 "description": "Inspect local sync state, enabled platforms, and optional live remote activity timestamps.",
                 "options": {
-                    "--live": {"type": "boolean", "description": "Also query Strava and iGPSport REST APIs for latest remote activity"},
+                    "--live": {"type": "boolean", "description": "Also query Garmin (if OAuth token saved), Strava, and iGPSport REST APIs for latest remote activity"},
                 },
             },
             "doctor": {
@@ -91,6 +91,26 @@ def get_cli_schema() -> Dict[str, Any]:
                     "set": {"args": ["section", "key", "value"]},
                     "validate": {"description": "Validate settings.ini for missing/placeholder credentials"},
                     "init": {"options": {"--force": {"type": "boolean"}}},
+                },
+            },
+            "garmin": {
+                "description": "Garmin Connect OAuth1/OAuth2 token auth and browserless API utilities (cn/global).",
+                "subcommands": {
+                    "auth": {
+                        "options": {
+                            "--ticket": {"type": "string", "description": "SSO ticket (ST-...) or redirect URL"},
+                            "--region": {"type": "string", "enum": ["cn", "global"], "description": "Override [garmin] region"},
+                        },
+                        "description": "One-time real-browser auth to persist OAuth tokens",
+                    },
+                    "test": {
+                        "options": {"--region": {"type": "string", "enum": ["cn", "global"]}},
+                        "description": "Verify and auto-refresh saved Garmin OAuth tokens",
+                    },
+                    "latest": {
+                        "options": {"--region": {"type": "string", "enum": ["cn", "global"]}},
+                        "description": "Fetch latest Garmin activity via HTTP API without a browser",
+                    },
                 },
             },
             "strava": {

@@ -10,6 +10,11 @@ from typing import Any, Dict, List
 from cyclesync import __version__
 from cyclesync.browser import detect_browser_binary
 from cyclesync.config import AppConfig, is_configured_credential, validate_config
+from cyclesync.platforms.garmin_auth import (
+    get_garmin_token_status,
+    get_latest_activity_garmin_api,
+    has_garmin_tokens,
+)
 from cyclesync.platforms.igpsport import IGPSportClient
 from cyclesync.platforms.strava import get_latest_activity_strava
 from cyclesync.state import load_json_state
@@ -89,7 +94,15 @@ def collect_status(cfg: AppConfig, *, live: bool = False) -> Dict[str, Any]:
             "xoss": {"enabled": cfg.xoss_enable_sync, "configured": is_configured_credential(cfg.xoss_username) and is_configured_credential(cfg.xoss_password)},
             "giant": {"enabled": cfg.giant_enable_sync, "configured": is_configured_credential(cfg.giant_username) and is_configured_credential(cfg.giant_password)},
             "igpsport": {"enabled": cfg.igpsport_enable_sync, "configured": is_configured_credential(cfg.igpsport_username) and is_configured_credential(cfg.igpsport_password)},
-            "garmin": {"enabled": cfg.garmin_enable_sync, "region": cfg.garmin_region, "configured": is_configured_credential(cfg.garmin_username) and is_configured_credential(cfg.garmin_password)},
+            "garmin": {
+                "enabled": cfg.garmin_enable_sync,
+                "region": cfg.garmin_region,
+                "configured": (
+                    (is_configured_credential(cfg.garmin_username) and is_configured_credential(cfg.garmin_password))
+                    or has_garmin_tokens(cfg.state_dir, cfg.garmin_region)
+                ),
+                "oauth": get_garmin_token_status(cfg.state_dir, cfg.garmin_region),
+            },
             "strava": {"enabled": cfg.strava_enable_sync, "configured": bool(cfg.strava_client_id and cfg.strava_client_secret and cfg.strava_refresh_token)},
         },
         "storage": _summarize_storage_dir(cfg),
@@ -99,6 +112,18 @@ def collect_status(cfg: AppConfig, *, live: bool = False) -> Dict[str, Any]:
 
     if live:
         live_checks: Dict[str, Any] = {}
+        if has_garmin_tokens(cfg.state_dir, cfg.garmin_region):
+            try:
+                latest = get_latest_activity_garmin_api(cfg.state_dir, region=cfg.garmin_region)
+                live_checks["garmin"] = {
+                    "ok": True,
+                    "region": cfg.garmin_region,
+                    "latest_activity_date": latest["activity_date"] if latest else None,
+                    "activity_name": latest.get("name") if latest else None,
+                }
+            except Exception as exc:
+                live_checks["garmin"] = {"ok": False, "region": cfg.garmin_region, "error": str(exc)}
+
         if cfg.strava_client_id and cfg.strava_client_secret and cfg.strava_refresh_token:
             try:
                 latest = get_latest_activity_strava(cfg.config_path, require_enabled=False)
