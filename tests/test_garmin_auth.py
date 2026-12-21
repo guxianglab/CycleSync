@@ -39,6 +39,11 @@ class TestGarminAuthHelpers(unittest.TestCase):
         self.assertIn("https://sso.garmin.com/sso/embed?", global_url)
         self.assertIn("embedWidget=true", cn_url)
         self.assertIn("embedWidget=true", global_url)
+        self.assertIn("clientId=GarminConnect", cn_url)
+        self.assertIn("clientId=GarminConnect", global_url)
+        self.assertIn("locale=zh", cn_url)
+        self.assertIn("locale=en", global_url)
+        self.assertIn("consumeServiceTicket=false", global_url)
 
     def test_build_oauth1_auth_header_deterministic(self) -> None:
         h1 = build_oauth1_auth_header(

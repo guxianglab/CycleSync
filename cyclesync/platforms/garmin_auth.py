@@ -68,17 +68,21 @@ def get_garmin_consumer_cache_file(state_dir: str) -> str:
 
 
 def build_garmin_sso_embed_url(region: str = "cn") -> str:
-    domain = _garmin_domain(region)
+    norm = normalize_garmin_region(region)
+    domain = _garmin_domain(norm)
     sso = f"https://sso.{domain}/sso"
     embed = f"{sso}/embed"
     params = {
         "id": "gauth-widget",
         "embedWidget": "true",
         "gauthHost": sso,
+        "clientId": "GarminConnect",
+        "locale": "zh" if norm == "cn" else "en",
         "service": embed,
         "source": embed,
         "redirectAfterAccountLoginUrl": embed,
         "redirectAfterAccountCreationUrl": embed,
+        "consumeServiceTicket": "false",
     }
     return f"{embed}?{urlencode(params)}"
 
