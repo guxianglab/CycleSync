@@ -3,26 +3,82 @@
 import logging
 import os
 import shutil
+import sys
 from contextlib import contextmanager
-from typing import Iterator, Optional
+from typing import Iterator, List, Optional
 
 from cyclesync.errors import CycleSyncError, ErrorCode
 
 logger = logging.getLogger(__name__)
 
 
+def _detect_windows_registry_browsers() -> List[str]:
+    """Query Windows Registry App Paths for Chrome/Edge binaries."""
+    found: List[str] = []
+    if os.name != "nt":
+        return found
+    try:
+        import winreg
+
+        for exe_name in ("chrome.exe", "msedge.exe"):
+            subkey = rf"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\{exe_name}"
+            for root in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
+                try:
+                    with winreg.OpenKey(root, subkey) as key:
+                        val, _ = winreg.QueryValueEx(key, "")
+                        if val and isinstance(val, str):
+                            found.append(val.strip().strip('"'))
+                except OSError:
+                    continue
+    except Exception:
+        pass
+    return found
+
+
 def detect_browser_binary() -> Optional[str]:
-    """Locate an installed Chrome/Chromium binary on the system."""
-    candidates = [
-        os.environ.get("CHROME_BIN", ""),
-        os.environ.get("CHROMIUM_BIN", ""),
+    """Locate an installed Chrome/Chromium/Edge binary across Windows, macOS, and Linux."""
+    candidates: List[str] = [
+        os.environ.get("CHROME_BIN", "").strip(),
+        os.environ.get("CHROMIUM_BIN", "").strip(),
         shutil.which("google-chrome") or "",
+        shutil.which("chrome") or "",
         shutil.which("chromium") or "",
         shutil.which("chromium-browser") or "",
-        "/usr/bin/google-chrome",
-        "/usr/bin/chromium",
-        "/usr/bin/chromium-browser",
+        shutil.which("msedge") or "",
     ]
+
+    if os.name == "nt":
+        program_files = os.environ.get("PROGRAMFILES", r"C:\Program Files")
+        program_files_x86 = os.environ.get("PROGRAMFILES(X86)", r"C:\Program Files (x86)")
+        local_appdata = os.environ.get("LOCALAPPDATA", "")
+        win_roots = [p for p in (program_files, program_files_x86, local_appdata) if p]
+        for base in win_roots:
+            candidates.append(os.path.join(base, "Google", "Chrome", "Application", "chrome.exe"))
+        for base in win_roots:
+            candidates.append(os.path.join(base, "Chromium", "Application", "chrome.exe"))
+        for base in win_roots:
+            candidates.append(os.path.join(base, "Microsoft", "Edge", "Application", "msedge.exe"))
+        candidates.extend(_detect_windows_registry_browsers())
+    elif sys.platform == "darwin":
+        candidates.extend(
+            [
+                "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+                "/Applications/Chromium.app/Contents/MacOS/Chromium",
+                "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+                os.path.expanduser("~/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"),
+            ]
+        )
+    else:
+        candidates.extend(
+            [
+                "/usr/bin/google-chrome",
+                "/usr/bin/google-chrome-stable",
+                "/usr/bin/chromium",
+                "/usr/bin/chromium-browser",
+                "/usr/bin/microsoft-edge",
+            ]
+        )
+
     for path in candidates:
         if path and os.path.exists(path):
             return path

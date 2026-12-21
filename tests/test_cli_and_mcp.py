@@ -140,6 +140,30 @@ class TestCLIAndMCP(unittest.TestCase):
                 self.assertTrue(res["ok"])
                 self.assertEqual(res["command"], "status")
 
+    def test_windows_browser_detection(self):
+        from unittest import mock
+        from cyclesync.browser import detect_browser_binary
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            fake_chrome = os.path.join(tmpdir, "Google", "Chrome", "Application", "chrome.exe")
+            os.makedirs(os.path.dirname(fake_chrome), exist_ok=True)
+            with open(fake_chrome, "wb") as f:
+                f.write(b"MZ")
+
+            env_patch = {
+                "CHROME_BIN": "",
+                "CHROMIUM_BIN": "",
+                "PROGRAMFILES": tmpdir,
+                "PROGRAMFILES(X86)": "",
+                "LOCALAPPDATA": "",
+            }
+            with mock.patch("cyclesync.browser.os.name", "nt"), \
+                 mock.patch("cyclesync.browser.shutil.which", return_value=None), \
+                 mock.patch("cyclesync.browser._detect_windows_registry_browsers", return_value=[]), \
+                 mock.patch.dict(os.environ, env_patch, clear=False):
+                detected = detect_browser_binary()
+                self.assertEqual(detected, fake_chrome)
+
 
 if __name__ == "__main__":
     unittest.main()
