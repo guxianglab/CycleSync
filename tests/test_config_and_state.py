@@ -89,17 +89,33 @@ class TestConfigAndState(unittest.TestCase):
                 "CYCLESYNC_STATE_DIR": "",
                 "CYCLESYNC_DATA_DIR": "",
             }
-            with mock.patch.dict(os.environ, env_patch, clear=False):
-                old_cwd = os.getcwd()
-                try:
-                    os.chdir(tmpdir)
+            old_cwd = os.getcwd()
+            try:
+                os.chdir(tmpdir)
+                with mock.patch("cyclesync.config.os.name", "posix"), mock.patch.dict(os.environ, env_patch, clear=False):
                     resolved = resolve_config_path()
                     self.assertEqual(resolved, os.path.join(xdg_cfg, "cyclesync", "settings.ini"))
                     cfg = load_config(resolved)
                     self.assertEqual(cfg.onelap_download_state_file, os.path.join(xdg_state, "cyclesync", "onelap_download_state.json"))
                     self.assertEqual(cfg.resolved_storage_dir, os.path.join(xdg_data, "cyclesync", "downloads"))
-                finally:
-                    os.chdir(old_cwd)
+
+                appdata = os.path.join(tmpdir, "AppDataRoaming")
+                localappdata = os.path.join(tmpdir, "AppDataLocal")
+                win_env_patch = {
+                    "APPDATA": appdata,
+                    "LOCALAPPDATA": localappdata,
+                    "CYCLESYNC_CONFIG": "",
+                    "CYCLESYNC_STATE_DIR": "",
+                    "CYCLESYNC_DATA_DIR": "",
+                }
+                with mock.patch("cyclesync.config.os.name", "nt"), mock.patch.dict(os.environ, win_env_patch, clear=False):
+                    resolved_win = resolve_config_path()
+                    self.assertEqual(resolved_win, os.path.join(appdata, "cyclesync", "settings.ini"))
+                    cfg_win = load_config(resolved_win)
+                    self.assertEqual(cfg_win.onelap_download_state_file, os.path.join(localappdata, "cyclesync", "state", "onelap_download_state.json"))
+                    self.assertEqual(cfg_win.resolved_storage_dir, os.path.join(localappdata, "cyclesync", "data", "downloads"))
+            finally:
+                os.chdir(old_cwd)
 
 
 if __name__ == "__main__":
