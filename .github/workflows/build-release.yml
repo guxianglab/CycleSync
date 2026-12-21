@@ -85,6 +85,16 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      - name: Upload standalone Windows executables
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-exes
+          path: |
+            dist/cyclesync.exe
+            dist/cyclesync-gui.exe
+          if-no-files-found: error
+          retention-days: 14
+
   build-linux:
     runs-on: ubuntu-latest
 
@@ -182,6 +192,8 @@ jobs:
         with:
           files: |
             windows-package/*.zip
+            windows-exes/cyclesync.exe
+            windows-exes/cyclesync-gui.exe
             linux-package/*.tar.gz
           draft: false
           prerelease: false
