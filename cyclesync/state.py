@@ -1,10 +1,11 @@
 """Persistence helpers for OneLap download state and Strava upload state."""
 
+import hashlib
 import json
 import logging
 import os
 from datetime import datetime
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 logger = logging.getLogger(__name__)
 
@@ -55,6 +56,76 @@ def update_onelap_download_state(
         "downloaded_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S") if downloaded else "",
         "name": str(activity.get("name") or ""),
     }
+
+
+def compute_file_sha256(file_path: str) -> str:
+    """Compute SHA-256 hex digest of a file for content-based deduplication."""
+    digest = hashlib.sha256()
+    with open(file_path, "rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def get_upload_state_file(state_dir: str, platform: str) -> str:
+    """Return the per-platform upload deduplication state file path."""
+    safe = "".join(ch for ch in str(platform).lower() if ch.isalnum() or ch in ("_", "-"))
+    return os.path.join(state_dir, f"upload_state_{safe}.json")
+
+
+def filter_pending_files(valid_files: List[str], state: Dict[str, Any]) -> Tuple[List[str], List[str]]:
+    """Split files into (pending_files, skipped_duplicate_files) using SHA-256 content hashes.
+
+    Also deduplicates identical files appearing multiple times within the same batch.
+    """
+    pending: List[str] = []
+    skipped: List[str] = []
+    seen_in_batch = set()
+
+    for file_path in valid_files:
+        try:
+            file_hash = compute_file_sha256(file_path)
+        except OSError:
+            pending.append(file_path)
+            continue
+
+        entry = state.get(file_hash)
+        already_uploaded = isinstance(entry, dict) and bool(entry.get("uploaded"))
+        if already_uploaded or file_hash in seen_in_batch:
+            skipped.append(file_path)
+            continue
+
+        seen_in_batch.add(file_hash)
+        pending.append(file_path)
+
+    return pending, skipped
+
+
+def record_uploaded_files(
+    state: Dict[str, Any],
+    state_file: str,
+    files: List[str],
+    *,
+    note: str = "",
+) -> None:
+    """Record uploaded file hashes in a platform's deduplication state file."""
+    now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    changed = False
+    for file_path in files:
+        try:
+            file_hash = compute_file_sha256(file_path)
+        except OSError:
+            continue
+        state[file_hash] = {
+            "uploaded": True,
+            "file": os.path.basename(file_path),
+            "size": os.path.getsize(file_path),
+            "uploaded_at": now_str,
+            **({"note": note} if note else {}),
+        }
+        changed = True
+    if changed:
+        save_json_state(state, state_file)
 
 
 def build_strava_file_signature(file_path: str) -> str:

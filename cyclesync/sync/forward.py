@@ -49,7 +49,12 @@ from cyclesync.platforms.xoss import (
     upload_files_to_xoss,
     wait_xoss_activity_page_ready,
 )
-from cyclesync.state import load_json_state
+from cyclesync.state import (
+    filter_pending_files,
+    get_upload_state_file,
+    load_json_state,
+    record_uploaded_files,
+)
 from cyclesync.sync.reverse import run_reverse_sync
 
 logger = logging.getLogger(__name__)
@@ -262,14 +267,22 @@ def _upload_to_targets(
             if not (is_configured_credential(cfg.xoss_username) and is_configured_credential(cfg.xoss_password)):
                 results["xoss"] = {"status": "skipped", "reason": "not_configured"}
                 continue
+            up_file = get_upload_state_file(cfg.state_dir, "xoss")
+            up_state = load_json_state(up_file)
+            pending, dup_files = filter_pending_files(valid_files, up_state)
+            if not pending:
+                results["xoss"] = {"status": "ok", "skipped": len(dup_files), "success": 0, "reason": "all_duplicates"}
+                continue
             try:
                 if not xoss_login_ok:
                     xoss_login_ok = login_xoss_browser(tab, cfg.xoss_username, cfg.xoss_password)
                 if not xoss_login_ok:
                     results["xoss"] = {"status": "failed", "error": "XOSS 登录失败"}
                 else:
-                    res = upload_files_to_xoss(tab, valid_files, batch_size=cfg.max_files_per_batch)
-                    results["xoss"] = {"status": "ok" if res["ok"] else "failed", **res}
+                    res = upload_files_to_xoss(tab, pending, batch_size=cfg.max_files_per_batch)
+                    if res["ok"]:
+                        record_uploaded_files(up_state, up_file, pending)
+                    results["xoss"] = {"status": "ok" if res["ok"] else "failed", "skipped": len(dup_files), **res}
             except Exception as exc:
                 results["xoss"] = {"status": "failed", "error": str(exc)}
 
@@ -277,10 +290,18 @@ def _upload_to_targets(
             if not (is_configured_credential(cfg.giant_username) and is_configured_credential(cfg.giant_password)):
                 results["giant"] = {"status": "skipped", "reason": "not_configured"}
                 continue
+            up_file = get_upload_state_file(cfg.state_dir, "giant")
+            up_state = load_json_state(up_file)
+            pending, dup_files = filter_pending_files(valid_files, up_state)
+            if not pending:
+                results["giant"] = {"status": "ok", "skipped": len(dup_files), "files": 0, "reason": "all_duplicates"}
+                continue
             try:
                 login_giant_browser(tab, cfg.giant_username, cfg.giant_password)
-                ok = upload_files_to_giant(tab, valid_files, max_files_per_batch=cfg.max_files_per_batch)
-                results["giant"] = {"status": "ok" if ok else "failed", "files": len(valid_files)}
+                ok = upload_files_to_giant(tab, pending, max_files_per_batch=cfg.max_files_per_batch)
+                if ok:
+                    record_uploaded_files(up_state, up_file, pending)
+                results["giant"] = {"status": "ok" if ok else "failed", "files": len(pending), "skipped": len(dup_files)}
             except Exception as exc:
                 results["giant"] = {"status": "failed", "error": str(exc)}
 
@@ -288,10 +309,18 @@ def _upload_to_targets(
             if not (is_configured_credential(cfg.igpsport_username) and is_configured_credential(cfg.igpsport_password)):
                 results["igpsport"] = {"status": "skipped", "reason": "not_configured"}
                 continue
+            up_file = get_upload_state_file(cfg.state_dir, "igpsport")
+            up_state = load_json_state(up_file)
+            pending, dup_files = filter_pending_files(valid_files, up_state)
+            if not pending:
+                results["igpsport"] = {"status": "ok", "skipped": len(dup_files), "files": 0, "reason": "all_duplicates"}
+                continue
             try:
                 login_igpsport_browser(tab, cfg.igpsport_username, cfg.igpsport_password)
-                ok = upload_files_to_igpsport(tab, valid_files)
-                results["igpsport"] = {"status": "ok" if ok else "failed", "files": len(valid_files)}
+                ok = upload_files_to_igpsport(tab, pending)
+                if ok:
+                    record_uploaded_files(up_state, up_file, pending)
+                results["igpsport"] = {"status": "ok" if ok else "failed", "files": len(pending), "skipped": len(dup_files)}
             except Exception as exc:
                 results["igpsport"] = {"status": "failed", "error": str(exc)}
 
@@ -314,6 +343,12 @@ def _upload_to_targets(
             if not (is_configured_credential(cfg.garmin_username) and is_configured_credential(cfg.garmin_password)):
                 results["garmin"] = {"status": "skipped", "reason": "not_configured"}
                 continue
+            up_file = get_upload_state_file(cfg.state_dir, f"garmin_{cfg.garmin_region}")
+            up_state = load_json_state(up_file)
+            pending, dup_files = filter_pending_files(valid_files, up_state)
+            if not pending:
+                results["garmin"] = {"status": "ok", "skipped": len(dup_files), "files": 0, "mode": "browser", "reason": "all_duplicates"}
+                continue
             try:
                 if not garmin_login_ok:
                     login_garmin_browser(
@@ -326,7 +361,7 @@ def _upload_to_targets(
                     garmin_login_ok = True
                 ok = upload_files_to_garmin(
                     tab,
-                    valid_files,
+                    pending,
                     account=cfg.garmin_username,
                     password=cfg.garmin_password,
                     region=cfg.garmin_region,
@@ -336,7 +371,9 @@ def _upload_to_targets(
                     state_file=cfg.onelap_download_state_file,
                     non_interactive=non_interactive,
                 )
-                results["garmin"] = {"status": "ok" if ok else "failed", "files": len(valid_files), "mode": "browser"}
+                if ok:
+                    record_uploaded_files(up_state, up_file, pending)
+                results["garmin"] = {"status": "ok" if ok else "failed", "files": len(pending), "skipped": len(dup_files), "mode": "browser"}
             except Exception as exc:
                 results["garmin"] = {"status": "failed", "error": str(exc)}
 

@@ -16,7 +16,12 @@ from urllib.parse import parse_qs, quote, urlparse
 
 from cyclesync.config import update_ini_values
 from cyclesync.errors import CycleSyncError, ErrorCode
-from cyclesync.state import build_strava_file_signature, load_json_state, save_json_state
+from cyclesync.state import (
+    build_strava_file_signature,
+    compute_file_sha256,
+    load_json_state,
+    save_json_state,
+)
 from cyclesync.transform.fit_coord import cleanup_temp_file, get_strava_upload_path
 
 logger = logging.getLogger(__name__)
@@ -251,7 +256,8 @@ def upload_files_to_strava(
         filename = os.path.basename(file_path)
         try:
             signature = build_strava_file_signature(file_path)
-            state_item = state.get(signature) or {}
+            file_hash = compute_file_sha256(file_path)
+            state_item = state.get(signature) or state.get(file_hash) or {}
             if state_item.get("uploaded"):
                 logger.info("[Strava] 跳过重复文件: %s", filename)
                 skipped_count += 1
@@ -267,13 +273,16 @@ def upload_files_to_strava(
             result = poll_strava_upload_status(upload_id, access_token) if upload_id else None
             activity_id = str((result or {}).get("activity_id", ""))
 
-            state[signature] = {
+            entry = {
                 "uploaded": True,
                 "file": filename,
+                "sha256": file_hash,
                 "upload_id": str(upload_id or ""),
                 "activity_id": activity_id,
                 "uploaded_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
             }
+            state[signature] = entry
+            state[file_hash] = entry
             save_json_state(state, resolved_state_file)
             success_count += 1
             items.append({"file": filename, "status": "uploaded", "upload_id": str(upload_id or ""), "activity_id": activity_id})
@@ -285,14 +294,17 @@ def upload_files_to_strava(
                 m = re.search(r"/activities/(\d+)", err_text)
                 if m:
                     dup_id = m.group(1)
-                state[signature] = {
+                entry = {
                     "uploaded": True,
                     "file": filename,
+                    "sha256": file_hash,
                     "upload_id": "",
                     "activity_id": dup_id,
                     "uploaded_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
                     "note": "duplicate acknowledged by strava",
                 }
+                state[signature] = entry
+                state[file_hash] = entry
                 save_json_state(state, resolved_state_file)
                 skipped_count += 1
                 items.append({"file": filename, "status": "skipped", "reason": "remote_duplicate", "activity_id": dup_id})

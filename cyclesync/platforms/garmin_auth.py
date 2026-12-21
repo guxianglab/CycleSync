@@ -25,7 +25,13 @@ from urllib.parse import parse_qs, quote, urlencode
 
 from cyclesync.errors import CycleSyncError, ErrorCode
 from cyclesync.platforms.garmin import normalize_garmin_region
-from cyclesync.state import load_json_state, save_json_state
+from cyclesync.state import (
+    filter_pending_files,
+    get_upload_state_file,
+    load_json_state,
+    record_uploaded_files,
+    save_json_state,
+)
 from cyclesync.transform.fit_coord import cleanup_temp_file, get_strava_upload_path
 
 logger = logging.getLogger(__name__)
@@ -439,13 +445,33 @@ def upload_files_to_garmin_api(
     if not valid_files:
         return {"ok": True, "success": 0, "skipped": 0, "failed": 0, "items": [], "mode": "api"}
 
-    access_token = get_valid_garmin_access_token(state_dir, norm_region)
-    success = 0
-    skipped = 0
-    failed = 0
-    items: List[Dict[str, Any]] = []
+    upload_state_file = get_upload_state_file(state_dir, f"garmin_{norm_region}")
+    upload_state = load_json_state(upload_state_file)
+    pending_files, dup_files = filter_pending_files(valid_files, upload_state)
 
-    for file_path in valid_files:
+    success = 0
+    skipped = len(dup_files)
+    failed = 0
+    items: List[Dict[str, Any]] = [
+        {"file": os.path.basename(fp), "status": "skipped", "reason": "local_dedup"}
+        for fp in dup_files
+    ]
+    if dup_files:
+        logger.info("[Garmin API] 本地去重跳过 %d 个重复文件", len(dup_files))
+
+    if not pending_files:
+        return {
+            "ok": True,
+            "success": 0,
+            "skipped": skipped,
+            "failed": 0,
+            "items": items,
+            "mode": "api",
+        }
+
+    access_token = get_valid_garmin_access_token(state_dir, norm_region)
+
+    for file_path in pending_files:
         upload_path = file_path
         filename = os.path.basename(file_path)
         ext = os.path.splitext(filename)[1].lower().lstrip(".") or "fit"
@@ -469,8 +495,9 @@ def upload_files_to_garmin_api(
                 )
 
             if resp.status_code == 409:
+                record_uploaded_files(upload_state, upload_state_file, [file_path], note="duplicate acknowledged by garmin")
                 skipped += 1
-                items.append({"file": filename, "status": "skipped", "reason": "duplicate"})
+                items.append({"file": filename, "status": "skipped", "reason": "remote_duplicate"})
                 continue
 
             if resp.status_code not in (200, 201, 202):
@@ -484,12 +511,14 @@ def upload_files_to_garmin_api(
             if failures:
                 first_msg = str((failures[0].get("messages") or [{}])[0].get("content", ""))
                 if "duplicate" in first_msg.lower() or "already exists" in first_msg.lower():
+                    record_uploaded_files(upload_state, upload_state_file, [file_path], note="duplicate acknowledged by garmin")
                     skipped += 1
-                    items.append({"file": filename, "status": "skipped", "reason": "duplicate"})
+                    items.append({"file": filename, "status": "skipped", "reason": "remote_duplicate"})
                 else:
                     failed += 1
                     items.append({"file": filename, "status": "failed", "error": first_msg})
             else:
+                record_uploaded_files(upload_state, upload_state_file, [file_path])
                 success += 1
                 items.append({"file": filename, "status": "uploaded"})
         except Exception as exc:
