@@ -1,5 +1,6 @@
 """Forward sync, download-only, and upload-only pipelines."""
 
+from contextlib import nullcontext
 import logging
 import os
 import time
@@ -35,6 +36,8 @@ from cyclesync.platforms.onelap import (
     download_fit_file,
     fetch_activities,
     get_onelap_record_id,
+    is_onelap_token_valid,
+    load_onelap_auth_context,
     login_onelap_browser,
     parse_onelap_activity_time,
 )
@@ -432,13 +435,22 @@ def run_download(
 
     session = create_retry_session()
     try:
-        with browser_session(headless=use_headless) as tab:
-            auth_context = login_onelap_browser(
-                tab,
-                cfg.onelap_username,
-                cfg.onelap_password,
-                non_interactive=non_interactive,
-            )
+        cached_auth = load_onelap_auth_context(cfg.state_dir)
+        auth_context: Optional[Dict[str, Any]] = None
+        if cached_auth and is_onelap_token_valid(session, cached_auth):
+            logger.info("[OneLap] 复用本地缓存 Token，跳过浏览器启动")
+            auth_context = cached_auth
+
+        ctx = nullcontext(None) if auth_context else browser_session(headless=use_headless)
+        with ctx as tab:
+            if not auth_context:
+                auth_context = login_onelap_browser(
+                    tab,
+                    cfg.onelap_username,
+                    cfg.onelap_password,
+                    non_interactive=non_interactive,
+                    state_dir=cfg.state_dir,
+                )
             session = build_onelap_api_session(auth_context.get("token", ""), auth_context.get("cookies", {}), session=session)
             activities = fetch_activities(session, auth_context, latest_sync_activity, limit=limit)
             summaries = _summarize_onelap_activities(activities)
@@ -552,14 +564,31 @@ def run_forward_sync(
 
     session = create_retry_session()
     try:
-        with browser_session(headless=use_headless) as tab:
-            # Step 1: OneLap login
-            auth_context = login_onelap_browser(
-                tab,
-                cfg.onelap_username,
-                cfg.onelap_password,
-                non_interactive=non_interactive,
-            )
+        cached_auth = load_onelap_auth_context(cfg.state_dir)
+        auth_context: Optional[Dict[str, Any]] = None
+        if cached_auth and is_onelap_token_valid(session, cached_auth):
+            logger.info("[OneLap] 复用本地缓存 Token")
+            auth_context = cached_auth
+
+        targets_need_browser = any(
+            t != "strava" and not (t == "garmin" and has_garmin_tokens(cfg.state_dir, cfg.garmin_region))
+            for t in target_list
+        )
+        needs_browser = (auth_context is None) or targets_need_browser or bool(do_reverse)
+        if not needs_browser:
+            logger.info("[CycleSync] OneLap 与全部目标平台均已具备有效 Token，全程免浏览器执行")
+
+        ctx = browser_session(headless=use_headless) if needs_browser else nullcontext(None)
+        with ctx as tab:
+            # Step 1: OneLap login (browser only if cache missed/expired)
+            if not auth_context:
+                auth_context = login_onelap_browser(
+                    tab,
+                    cfg.onelap_username,
+                    cfg.onelap_password,
+                    non_interactive=non_interactive,
+                    state_dir=cfg.state_dir,
+                )
             session = build_onelap_api_session(auth_context.get("token", ""), auth_context.get("cookies", {}), session=session)
 
             # Step 2: Determine benchmark

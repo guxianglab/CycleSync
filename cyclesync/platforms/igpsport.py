@@ -12,6 +12,7 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 from cyclesync.errors import CycleSyncError, ErrorCode
+from cyclesync.state import load_json_state, save_json_state
 
 logger = logging.getLogger(__name__)
 
@@ -47,17 +48,54 @@ def parse_igpsport_activity_time(item: Any) -> Optional[datetime]:
     return None
 
 
+def get_igpsport_token_file(state_dir: str) -> str:
+    return os.path.join(state_dir, "igpsport_tokens.json")
+
+
+def load_igpsport_tokens(state_dir: str) -> Dict[str, Any]:
+    if not state_dir:
+        return {}
+    return load_json_state(get_igpsport_token_file(state_dir))
+
+
+def save_igpsport_tokens(state_dir: str, token_data: Dict[str, Any]) -> str:
+    token_file = get_igpsport_token_file(state_dir)
+    payload = {
+        "access_token": str((token_data or {}).get("access_token") or "").strip(),
+        "refresh_token": str((token_data or {}).get("refresh_token") or "").strip(),
+        "token_type": str((token_data or {}).get("token_type") or "Bearer").strip(),
+        "saved_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+    }
+    save_json_state(payload, token_file)
+    logger.info("[iGPSport] Token 已保存至: %s", token_file)
+    return token_file
+
+
 class IGPSportClient:
     """iGPSport REST API client (used by reverse sync & live status checks)."""
 
     BASE_URL = "https://prod.zh.igpsport.com/service"
 
-    def __init__(self, username: str, password: str):
+    def __init__(self, username: str, password: str, *, state_dir: Optional[str] = None):
         self.username = username
         self.password = password
+        self.state_dir = state_dir
         self.token: Optional[str] = None
+        if state_dir:
+            cached = load_igpsport_tokens(state_dir)
+            if cached.get("access_token"):
+                self.token = str(cached["access_token"])
 
-    def login(self) -> bool:
+    def login(self, *, force_refresh: bool = False) -> bool:
+        if not force_refresh and self.token:
+            try:
+                self.get_activities_page(page=1, page_size=1)
+                logger.info("[iGPSport] 复用本地缓存 Token 成功")
+                return True
+            except Exception as exc:
+                logger.info("[iGPSport] 缓存 Token 已失效，重新登录: %s", exc)
+                self.token = None
+
         logger.info("[iGPSport] REST API 登录中...")
         url = f"{self.BASE_URL}/auth/account/login"
         payload = json.dumps(
@@ -81,6 +119,8 @@ class IGPSportClient:
                         logger.error("[iGPSport] 登录失败: %s", resp_data.get("message"))
                         return False
                     self.token = resp_data["data"]["access_token"]
+                    if self.state_dir:
+                        save_igpsport_tokens(self.state_dir, resp_data["data"])
                     logger.info("[iGPSport] REST API 登录成功")
                     return True
             except Exception as exc:
@@ -226,6 +266,14 @@ def login_igpsport_browser(tab, account: str, password: str) -> Dict[str, str]:
         if ("app.igpsport.cn/user/home" in current_url) or ("app.igpsport.cn/sport/record" in current_url):
             return {c["name"]: c["value"] for c in tab.cookies()}
         if "app.igpsport.cn/" in current_url and "/login" not in current_url:
+            return {c["name"]: c["value"] for c in tab.cookies()}
+
+        # Try reusing persistent browser profile session before filling credentials
+        tab.get(IGPSPORT_RECORD_URL)
+        time.sleep(2)
+        reused_url = tab.url or ""
+        if "app.igpsport.cn/" in reused_url and "/login" not in reused_url and "passport" not in reused_url:
+            logger.info("iGPSport 浏览器已处于登录态，直接复用会话")
             return {c["name"]: c["value"] for c in tab.cookies()}
 
         tab.get(IGPSPORT_LOGIN_URL)

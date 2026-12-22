@@ -15,7 +15,7 @@ from urllib.parse import unquote, urlparse
 
 from cyclesync.errors import CycleSyncError, ErrorCode
 from cyclesync.platforms.common import create_retry_session
-from cyclesync.state import save_json_state, update_onelap_download_state
+from cyclesync.state import load_json_state, save_json_state, update_onelap_download_state
 
 logger = logging.getLogger(__name__)
 
@@ -134,6 +134,69 @@ def wait_for_onelap_login_result(tab, timeout: int = 90) -> bool:
     return False
 
 
+def get_onelap_auth_file(state_dir: str) -> str:
+    return os.path.join(state_dir, "onelap_auth.json")
+
+
+def load_onelap_auth_context(state_dir: str) -> Optional[Dict[str, Any]]:
+    """Load persisted OneLap token/cookies if present."""
+    if not state_dir:
+        return None
+    data = load_json_state(get_onelap_auth_file(state_dir))
+    token = str(data.get("token") or "").strip()
+    if not token:
+        return None
+    return {
+        "token": token,
+        "cookies": data.get("cookies") if isinstance(data.get("cookies"), dict) else {},
+        "user_info": data.get("user_info"),
+        "saved_at": data.get("saved_at"),
+    }
+
+
+def save_onelap_auth_context(state_dir: str, auth_context: Dict[str, Any]) -> str:
+    """Persist OneLap token/cookies for browserless reuse across runs."""
+    auth_file = get_onelap_auth_file(state_dir)
+    payload = {
+        "token": str((auth_context or {}).get("token") or "").strip(),
+        "cookies": (auth_context or {}).get("cookies") or {},
+        "user_info": (auth_context or {}).get("user_info"),
+        "saved_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+    }
+    save_json_state(payload, auth_file)
+    logger.info("[OneLap] 登录态 Token 已保存至: %s", auth_file)
+    return auth_file
+
+
+def is_onelap_token_valid(session, auth_context: Dict[str, Any]) -> bool:
+    """Probe OneLap list API (limit=1) to verify a cached token/cookie context is still valid."""
+    token = str((auth_context or {}).get("token") or "").strip()
+    if not token:
+        return False
+    try:
+        build_onelap_api_session(token, (auth_context or {}).get("cookies") or {}, session=session)
+        payload = {"page": 1, "limit": 1}
+        headers = generate_onelap_sign_headers(payload)
+        resp = session.post(ONELAP_LIST_API, json=payload, headers=headers, timeout=15)
+        if resp.status_code in (401, 403):
+            return False
+        if resp.status_code != 200:
+            return False
+        data = resp.json()
+        if not isinstance(data, dict):
+            return False
+        code = data.get("code")
+        if code in (401, 403, -1):
+            return False
+        msg = str(data.get("msg") or data.get("message") or "").lower()
+        if any(k in msg for k in ("未登录", "过期", "invalid token", "unauthorized", "token")):
+            return False
+        return isinstance(data.get("data"), dict)
+    except Exception as exc:
+        logger.debug("[OneLap] 探测缓存 token 有效性失败: %s", exc)
+        return False
+
+
 def login_onelap_browser(
     tab,
     account: str,
@@ -141,12 +204,23 @@ def login_onelap_browser(
     *,
     non_interactive: bool = False,
     timeout: Optional[int] = None,
+    state_dir: Optional[str] = None,
 ) -> Dict[str, Any]:
     """使用浏览器标签页登录顽鹿账号，并返回 token/cookies 上下文。"""
     logger.info("使用浏览器登录顽鹿账号")
     wait_timeout = timeout if timeout is not None else (20 if non_interactive else 90)
 
     try:
+        logger.info("正在访问顽鹿记录页检查登录态...")
+        tab.get(ONELAP_RECORD_PAGE_URL)
+        time.sleep(2)
+        existing = get_onelap_auth_context(tab)
+        if existing.get("token") and "/login" not in (tab.url or ""):
+            logger.info("顽鹿浏览器已处于登录态，直接复用 token（长度: %d）", len(existing["token"]))
+            if state_dir:
+                save_onelap_auth_context(state_dir, existing)
+            return existing
+
         logger.info("正在访问顽鹿登录页面...")
         tab.get(f"{ONELAP_BASE_APP_URL}/login")
         time.sleep(3)
@@ -201,6 +275,8 @@ def login_onelap_browser(
             )
 
         logger.info("顽鹿登录成功，token长度: %d", len(auth_context["token"]))
+        if state_dir:
+            save_onelap_auth_context(state_dir, auth_context)
         return auth_context
 
     except CycleSyncError:

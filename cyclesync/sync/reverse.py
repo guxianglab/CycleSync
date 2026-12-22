@@ -23,6 +23,7 @@ class IncrementalSync:
         self.igpsport = IGPSportClient(
             config["igpsport"]["username"],
             config["igpsport"]["password"],
+            state_dir=config.get("state_dir"),
         )
         onelap_cfg = config.get("onelap") or {}
         self.onelap = OneLapClient(
@@ -217,6 +218,7 @@ def run_reverse_sync(
             "non_interactive": non_interactive,
         },
         "download_dir": download_dir or default_dl_dir,
+        "state_dir": cfg.state_dir,
     }
 
     sync = IncrementalSync(sync_config)

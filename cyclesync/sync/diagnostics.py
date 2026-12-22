@@ -137,7 +137,7 @@ def collect_status(cfg: AppConfig, *, live: bool = False) -> Dict[str, Any]:
 
         if is_configured_credential(cfg.igpsport_username) and is_configured_credential(cfg.igpsport_password):
             try:
-                client = IGPSportClient(cfg.igpsport_username, cfg.igpsport_password)
+                client = IGPSportClient(cfg.igpsport_username, cfg.igpsport_password, state_dir=cfg.state_dir)
                 latest = client.get_latest_activity_api()
                 live_checks["igpsport"] = {
                     "ok": latest is not None,
