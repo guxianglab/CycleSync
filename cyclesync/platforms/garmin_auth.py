@@ -13,12 +13,14 @@ Zero new third-party dependencies: uses Python stdlib hmac/hashlib/base64 + lazy
 import base64
 import hashlib
 import hmac
+import io
 import json
 import logging
 import os
 import re
 import secrets
 import time
+import zipfile
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import parse_qs, quote, urlencode
@@ -541,3 +543,146 @@ def upload_files_to_garmin_api(
         "items": items,
         "mode": "api",
     }
+
+
+def get_garmin_download_state_file(state_dir: str, region: str = "global") -> str:
+    norm = normalize_garmin_region(region)
+    return os.path.join(state_dir, f"garmin_download_state_{norm}.json")
+
+
+def parse_garmin_activity_time(activity: Any) -> Optional[datetime]:
+    """Parse local start datetime from a Garmin Connect activity dict."""
+    if not isinstance(activity, dict):
+        return None
+    time_str = activity.get("startTimeLocal") or activity.get("startTimeGMT") or activity.get("activity_time")
+    if not time_str:
+        return None
+    try:
+        return datetime.fromisoformat(str(time_str).replace("Z", "+00:00").replace(" ", "T")).replace(tzinfo=None)
+    except Exception:
+        return None
+
+
+def fetch_activities_garmin_api(
+    state_dir: str,
+    *,
+    region: str = "global",
+    latest_sync_activity: Optional[Dict[str, Any]] = None,
+    limit: Optional[int] = None,
+) -> List[Dict[str, Any]]:
+    """Paginate Garmin Connect activities via OAuth2 Bearer API, stopping at benchmark_time."""
+    norm_region = normalize_garmin_region(region)
+    domain = _garmin_domain(norm_region)
+    access_token = get_valid_garmin_access_token(state_dir, norm_region)
+    benchmark_time = latest_sync_activity.get("time_obj") if latest_sync_activity else None
+
+    headers = {
+        "Authorization": f"Bearer {access_token}",
+        "User-Agent": GARMIN_MOBILE_USER_AGENT,
+        "Accept": "application/json",
+    }
+
+    start = 0
+    page_size = 20
+    collected: List[Dict[str, Any]] = []
+
+    while True:
+        url = f"https://connectapi.{domain}/activitylist-service/activities/search/activities?start={start}&limit={page_size}"
+        resp = _requests().get(url, headers=headers, timeout=20)
+        resp.raise_for_status()
+        items = resp.json()
+        if not items or not isinstance(items, list):
+            break
+
+        stop_paging = False
+        for act in items:
+            if not isinstance(act, dict):
+                continue
+            dt = parse_garmin_activity_time(act)
+            if benchmark_time and dt and dt <= benchmark_time:
+                stop_paging = True
+                continue
+            collected.append(act)
+            if limit and len(collected) >= limit:
+                stop_paging = True
+                break
+
+        logger.info("[Garmin API] 拉取start=%d，本页 %d 条，累计待处理 %d 条", start, len(items), len(collected))
+        if stop_paging or len(items) < page_size:
+            break
+        start += len(items)
+
+    return collected
+
+
+def _extract_fit_from_garmin_bytes(raw_bytes: bytes, fallback_name: str) -> Tuple[str, bytes]:
+    """Extract the first .fit file from a Garmin download zip payload, or return raw bytes."""
+    if raw_bytes[:2] == b"PK":
+        with zipfile.ZipFile(io.BytesIO(raw_bytes)) as zf:
+            names = [n for n in zf.namelist() if not n.endswith("/")]
+            fit_names = [n for n in names if n.lower().endswith(".fit")]
+            chosen = fit_names[0] if fit_names else (names[0] if names else "")
+            if chosen:
+                return os.path.basename(chosen), zf.read(chosen)
+    return fallback_name, raw_bytes
+
+
+def download_fit_file_garmin_api(
+    activity: Dict[str, Any],
+    state: Dict[str, Any],
+    *,
+    storage_dir: str,
+    state_file: str,
+    state_dir: str,
+    region: str = "global",
+) -> Optional[str]:
+    """Download an activity's original FIT file via Garmin Connect API and update state."""
+    activity_id = str(activity.get("activityId") or activity.get("id") or "").strip()
+    if not activity_id:
+        return None
+
+    os.makedirs(storage_dir, exist_ok=True)
+    existing = state.get(activity_id)
+    if isinstance(existing, dict) and existing.get("downloaded"):
+        saved_name = existing.get("filename") or ""
+        saved_path = os.path.join(storage_dir, saved_name) if saved_name else ""
+        if saved_path and os.path.isfile(saved_path) and os.path.getsize(saved_path) > 0:
+            logger.info("[Garmin API] 跳过已下载活动: %s (%s)", activity_id, saved_name)
+            return saved_path
+
+    norm_region = normalize_garmin_region(region)
+    domain = _garmin_domain(norm_region)
+    access_token = get_valid_garmin_access_token(state_dir, norm_region)
+    url = f"https://connectapi.{domain}/download-service/files/activity/{activity_id}"
+
+    resp = _requests().get(
+        url,
+        headers={
+            "Authorization": f"Bearer {access_token}",
+            "User-Agent": GARMIN_MOBILE_USER_AGENT,
+        },
+        timeout=60,
+    )
+    resp.raise_for_status()
+
+    dt = parse_garmin_activity_time(activity)
+    time_prefix = dt.strftime("%Y%m%d_%H%M%S") if dt else "activity"
+    fallback_name = f"garmin_{time_prefix}_{activity_id}.fit"
+    inner_name, content = _extract_fit_from_garmin_bytes(resp.content, fallback_name)
+    out_name = fallback_name if not inner_name.lower().endswith(".fit") else f"garmin_{time_prefix}_{activity_id}.fit"
+    out_path = os.path.join(storage_dir, out_name)
+
+    with open(out_path, "wb") as f:
+        f.write(content)
+
+    state[activity_id] = {
+        "downloaded": True,
+        "filename": out_name,
+        "activity_id": activity_id,
+        "activity_time": dt.strftime("%Y-%m-%d %H:%M:%S") if dt else "",
+        "downloaded_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "name": str(activity.get("activityName") or ""),
+    }
+    save_json_state(state, state_file)
+    logger.info("[Garmin API] 下载完成: %s (%d bytes)", out_name, len(content))
+    return out_path

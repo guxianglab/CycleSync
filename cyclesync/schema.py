@@ -36,11 +36,12 @@ def get_cli_schema() -> Dict[str, Any]:
         },
         "commands": {
             "sync": {
-                "description": "Run forward sync pipeline (OneLap -> target platforms) and optional reverse sync.",
+                "description": "Run forward sync pipeline (OneLap or Garmin -> target platforms) and optional reverse sync.",
                 "options": {
-                    "--targets": {"type": "string", "description": "Comma-separated targets (xoss,igpsport,giant,garmin,strava)"},
+                    "--source": {"type": "string", "enum": ["onelap", "garmin"], "description": "Source platform (default: onelap)"},
+                    "--targets": {"type": "string", "description": "Comma-separated targets (xoss,igpsport,giant,garmin,strava,onelap)"},
                     "--since": {"type": "string", "description": "Override benchmark timestamp (YYYY-MM-DD or YYYY-MM-DD HH:MM:SS)"},
-                    "--full": {"type": "boolean", "description": "Ignore benchmark and sync all OneLap activities"},
+                    "--full": {"type": "boolean", "description": "Ignore benchmark and sync all source activities"},
                     "--dry-run": {"type": "boolean", "description": "Discover benchmark & list matched activities without downloading/uploading"},
                     "--with-reverse": {"type": "boolean", "description": "Force enable iGPSport -> OneLap reverse sync"},
                     "--no-reverse": {"type": "boolean", "description": "Skip iGPSport -> OneLap reverse sync"},
@@ -48,8 +49,9 @@ def get_cli_schema() -> Dict[str, Any]:
                 },
             },
             "download": {
-                "description": "Download FIT files from OneLap without uploading.",
+                "description": "Download FIT files from OneLap or Garmin without uploading.",
                 "options": {
+                    "--source": {"type": "string", "enum": ["onelap", "garmin"], "description": "Source platform (default: onelap)"},
                     "--since": {"type": "string", "description": "Only download activities newer than this timestamp"},
                     "--full": {"type": "boolean", "description": "Download all activities ignoring local state"},
                     "--output-dir": {"type": "string", "description": "Override download directory"},

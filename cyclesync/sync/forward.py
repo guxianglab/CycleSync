@@ -17,8 +17,12 @@ from cyclesync.platforms.garmin import (
     upload_files_to_garmin,
 )
 from cyclesync.platforms.garmin_auth import (
+    download_fit_file_garmin_api,
+    fetch_activities_garmin_api,
+    get_garmin_download_state_file,
     get_latest_activity_garmin_api,
     has_garmin_tokens,
+    parse_garmin_activity_time,
     upload_files_to_garmin_api,
 )
 from cyclesync.platforms.giant import (
@@ -40,6 +44,7 @@ from cyclesync.platforms.onelap import (
     load_onelap_auth_context,
     login_onelap_browser,
     parse_onelap_activity_time,
+    upload_files_to_onelap_api,
 )
 from cyclesync.platforms.strava import (
     get_latest_activity_strava,
@@ -63,21 +68,39 @@ from cyclesync.sync.reverse import run_reverse_sync
 logger = logging.getLogger(__name__)
 
 
-def _normalize_targets(targets: Optional[Sequence[str]], cfg: AppConfig) -> List[str]:
+SUPPORTED_SOURCES = ("onelap", "garmin")
+ALL_UPLOAD_TARGETS = SUPPORTED_TARGETS + ("onelap",)
+
+
+def _normalize_source(source: Optional[str]) -> str:
+    val = str(source or "onelap").strip().lower()
+    if val not in SUPPORTED_SOURCES:
+        raise CycleSyncError(
+            ErrorCode.INVALID_ARGUMENT,
+            f"不支持的数据源: {val}，可选值: {', '.join(SUPPORTED_SOURCES)}",
+            details={"source": val, "supported": list(SUPPORTED_SOURCES)},
+        )
+    return val
+
+
+def _normalize_targets(targets: Optional[Sequence[str]], cfg: AppConfig, *, source: str = "onelap") -> List[str]:
     if targets is None:
-        return cfg.enabled_forward_targets()
+        base = cfg.enabled_forward_targets()
+        return [t for t in base if t != source]
     normalized: List[str] = []
     for raw in targets:
         for item in str(raw).split(","):
             name = item.strip().lower()
             if not name:
                 continue
-            if name not in SUPPORTED_TARGETS:
+            if name not in ALL_UPLOAD_TARGETS:
                 raise CycleSyncError(
                     ErrorCode.INVALID_ARGUMENT,
-                    f"不支持的目标平台: {name}，可选值: {', '.join(SUPPORTED_TARGETS)}",
-                    details={"target": name, "supported": list(SUPPORTED_TARGETS)},
+                    f"不支持的目标平台: {name}，可选值: {', '.join(ALL_UPLOAD_TARGETS)}",
+                    details={"target": name, "supported": list(ALL_UPLOAD_TARGETS)},
                 )
+            if name == source:
+                continue
             if name not in normalized:
                 normalized.append(name)
     return normalized
@@ -111,6 +134,22 @@ def _summarize_onelap_activities(activities: List[Dict[str, Any]]) -> List[Dict[
                 "activity_time": dt.strftime("%Y-%m-%d %H:%M:%S") if dt else None,
                 "distance_km": round(float(act.get("totalDistance") or 0) / 1000.0, 2),
                 "elevation_m": act.get("elevation", 0),
+            }
+        )
+    return summaries
+
+
+def _summarize_garmin_activities(activities: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    summaries = []
+    for act in activities:
+        dt = parse_garmin_activity_time(act)
+        summaries.append(
+            {
+                "record_id": str(act.get("activityId") or act.get("id") or ""),
+                "name": str(act.get("activityName") or ""),
+                "activity_time": dt.strftime("%Y-%m-%d %H:%M:%S") if dt else None,
+                "distance_km": round(float(act.get("distance") or 0) / 1000.0, 2),
+                "elevation_m": act.get("elevationGain", 0),
             }
         )
     return summaries
@@ -395,12 +434,48 @@ def _upload_to_targets(
             except Exception as exc:
                 results["strava"] = {"status": "failed", "error": str(exc)}
 
+        elif target == "onelap":
+            up_file = get_upload_state_file(cfg.state_dir, "onelap")
+            up_state = load_json_state(up_file)
+            pending, dup_files = filter_pending_files(valid_files, up_state)
+            if not pending:
+                results["onelap"] = {"status": "ok", "skipped": len(dup_files), "success": 0, "reason": "all_duplicates"}
+                continue
+            try:
+                cached = load_onelap_auth_context(cfg.state_dir)
+                auth_ctx = None
+                if cached:
+                    probe_sess = create_retry_session()
+                    try:
+                        if is_onelap_token_valid(probe_sess, cached):
+                            auth_ctx = cached
+                    finally:
+                        probe_sess.close()
+                if not auth_ctx:
+                    if tab is None:
+                        results["onelap"] = {"status": "failed", "error": "OneLap 缓存 token 无效且无可用浏览器会话"}
+                        continue
+                    auth_ctx = login_onelap_browser(
+                        tab,
+                        cfg.onelap_username,
+                        cfg.onelap_password,
+                        non_interactive=non_interactive,
+                        state_dir=cfg.state_dir,
+                    )
+                res = upload_files_to_onelap_api(pending, auth_ctx)
+                if res.get("ok"):
+                    record_uploaded_files(up_state, up_file, pending)
+                results["onelap"] = {"status": "ok" if res.get("ok") else "failed", "skipped": len(dup_files), **res}
+            except Exception as exc:
+                results["onelap"] = {"status": "failed", "error": str(exc)}
+
     return results
 
 
 def run_download(
     cfg: AppConfig,
     *,
+    source: str = "onelap",
     since: Optional[str] = None,
     full: bool = False,
     output_dir: Optional[str] = None,
@@ -409,7 +484,75 @@ def run_download(
     non_interactive: bool = False,
     headless: Optional[bool] = None,
 ) -> Dict[str, Any]:
-    """Download FIT files from OneLap without uploading to downstream platforms."""
+    """Download FIT files from OneLap or Garmin Connect without uploading to downstream platforms."""
+    src = _normalize_source(source)
+    storage_dir = os.path.abspath(output_dir) if output_dir else cfg.resolved_storage_dir
+
+    if src == "garmin":
+        if not has_garmin_tokens(cfg.state_dir, cfg.garmin_region):
+            raise CycleSyncError(
+                ErrorCode.AUTH_REQUIRED,
+                f"尚未完成 Garmin ({cfg.garmin_region}) OAuth 授权，请先运行 `cyclesync garmin auth --region {cfg.garmin_region}`",
+            )
+        state_file = get_garmin_download_state_file(cfg.state_dir, cfg.garmin_region)
+        latest_sync_activity = None
+        if since and not full:
+            dt = parse_user_datetime(since)
+            latest_sync_activity = {"activity_date": dt.strftime("%Y-%m-%d %H:%M:%S"), "time_obj": dt}
+        elif not full:
+            state = load_json_state(state_file)
+            times = [parse_garmin_activity_time(item) for item in state.values() if isinstance(item, dict) and item.get("downloaded")]
+            times = [t for t in times if t]
+            if times:
+                max_dt = max(times)
+                latest_sync_activity = {"activity_date": max_dt.strftime("%Y-%m-%d %H:%M:%S"), "time_obj": max_dt}
+
+        activities = fetch_activities_garmin_api(
+            cfg.state_dir,
+            region=cfg.garmin_region,
+            latest_sync_activity=latest_sync_activity,
+            limit=limit,
+        )
+        summaries = _summarize_garmin_activities(activities)
+        if dry_run:
+            return {
+                "dry_run": True,
+                "source": "garmin",
+                "region": cfg.garmin_region,
+                "storage_dir": storage_dir,
+                "benchmark": latest_sync_activity["activity_date"] if latest_sync_activity else None,
+                "matched_count": len(activities),
+                "downloaded_count": 0,
+                "files": [],
+                "activities": summaries,
+            }
+
+        state = load_json_state(state_file)
+        downloaded_files: List[str] = []
+        for act in activities:
+            fp = download_fit_file_garmin_api(
+                act,
+                state,
+                storage_dir=storage_dir,
+                state_file=state_file,
+                state_dir=cfg.state_dir,
+                region=cfg.garmin_region,
+            )
+            if fp and fp not in downloaded_files:
+                downloaded_files.append(fp)
+
+        return {
+            "dry_run": False,
+            "source": "garmin",
+            "region": cfg.garmin_region,
+            "storage_dir": storage_dir,
+            "benchmark": latest_sync_activity["activity_date"] if latest_sync_activity else None,
+            "matched_count": len(activities),
+            "downloaded_count": len(downloaded_files),
+            "files": downloaded_files,
+            "activities": summaries,
+        }
+
     if not (is_configured_credential(cfg.onelap_username) and is_configured_credential(cfg.onelap_password)):
         raise CycleSyncError(ErrorCode.CONFIG_INVALID, "请先在 settings.ini 中配置有效的 [onelap] 账号和密码")
 
@@ -430,7 +573,6 @@ def run_download(
             max_dt = max(times)
             latest_sync_activity = {"activity_date": max_dt.strftime("%Y-%m-%d %H:%M:%S"), "time_obj": max_dt}
 
-    storage_dir = os.path.abspath(output_dir) if output_dir else cfg.resolved_storage_dir
     use_headless = cfg.headless_mode if headless is None else headless
 
     session = create_retry_session()
@@ -458,6 +600,7 @@ def run_download(
             if dry_run:
                 return {
                     "dry_run": True,
+                    "source": "onelap",
                     "storage_dir": storage_dir,
                     "benchmark": latest_sync_activity["activity_date"] if latest_sync_activity else None,
                     "matched_count": len(activities),
@@ -481,6 +624,7 @@ def run_download(
 
             return {
                 "dry_run": False,
+                "source": "onelap",
                 "storage_dir": storage_dir,
                 "benchmark": latest_sync_activity["activity_date"] if latest_sync_activity else None,
                 "matched_count": len(activities),
@@ -545,6 +689,7 @@ def run_upload(
 def run_forward_sync(
     cfg: AppConfig,
     *,
+    source: str = "onelap",
     targets: Optional[Sequence[str]] = None,
     since: Optional[str] = None,
     full: bool = False,
@@ -554,42 +699,55 @@ def run_forward_sync(
     non_interactive: bool = False,
     headless: Optional[bool] = None,
 ) -> Dict[str, Any]:
-    """Run the full 10-step CycleSync pipeline with structured reporting."""
-    if not (is_configured_credential(cfg.onelap_username) and is_configured_credential(cfg.onelap_password)):
-        raise CycleSyncError(ErrorCode.CONFIG_INVALID, "请先在 settings.ini 中配置有效的 [onelap] 账号和密码")
+    """Run the forward sync pipeline (OneLap or Garmin -> target platforms) with structured reporting."""
+    src = _normalize_source(source)
+    if src == "onelap":
+        if not (is_configured_credential(cfg.onelap_username) and is_configured_credential(cfg.onelap_password)):
+            raise CycleSyncError(ErrorCode.CONFIG_INVALID, "请先在 settings.ini 中配置有效的 [onelap] 账号和密码")
+    elif src == "garmin":
+        if not has_garmin_tokens(cfg.state_dir, cfg.garmin_region):
+            raise CycleSyncError(
+                ErrorCode.AUTH_REQUIRED,
+                f"尚未完成 Garmin ({cfg.garmin_region}) OAuth 授权，请先运行 `cyclesync garmin auth --region {cfg.garmin_region}`",
+            )
 
-    target_list = _normalize_targets(targets, cfg)
+    target_list = _normalize_targets(targets, cfg, source=src)
     use_headless = cfg.headless_mode if headless is None else headless
-    do_reverse = cfg.igpsport_to_onelap_enable if include_reverse is None else include_reverse
+    do_reverse = (cfg.igpsport_to_onelap_enable if include_reverse is None else include_reverse) if src == "onelap" else bool(include_reverse)
 
     session = create_retry_session()
     try:
-        cached_auth = load_onelap_auth_context(cfg.state_dir)
         auth_context: Optional[Dict[str, Any]] = None
-        if cached_auth and is_onelap_token_valid(session, cached_auth):
-            logger.info("[OneLap] 复用本地缓存 Token")
-            auth_context = cached_auth
+        if src == "onelap":
+            cached_auth = load_onelap_auth_context(cfg.state_dir)
+            if cached_auth and is_onelap_token_valid(session, cached_auth):
+                logger.info("[OneLap] 复用本地缓存 Token")
+                auth_context = cached_auth
 
         targets_need_browser = any(
-            t != "strava" and not (t == "garmin" and has_garmin_tokens(cfg.state_dir, cfg.garmin_region))
+            t != "strava"
+            and not (t == "garmin" and has_garmin_tokens(cfg.state_dir, cfg.garmin_region))
+            and not (t == "onelap" and load_onelap_auth_context(cfg.state_dir))
             for t in target_list
         )
-        needs_browser = (auth_context is None) or targets_need_browser or bool(do_reverse)
+        source_needs_browser = (src == "onelap" and auth_context is None)
+        needs_browser = source_needs_browser or targets_need_browser or bool(do_reverse)
         if not needs_browser:
-            logger.info("[CycleSync] OneLap 与全部目标平台均已具备有效 Token，全程免浏览器执行")
+            logger.info("[CycleSync] 数据源(%s)与全部目标平台均已具备有效 Token，全程免浏览器执行", src)
 
         ctx = browser_session(headless=use_headless) if needs_browser else nullcontext(None)
         with ctx as tab:
-            # Step 1: OneLap login (browser only if cache missed/expired)
-            if not auth_context:
-                auth_context = login_onelap_browser(
-                    tab,
-                    cfg.onelap_username,
-                    cfg.onelap_password,
-                    non_interactive=non_interactive,
-                    state_dir=cfg.state_dir,
-                )
-            session = build_onelap_api_session(auth_context.get("token", ""), auth_context.get("cookies", {}), session=session)
+            # Step 1: Authenticate source (OneLap browser only if cache missed/expired; Garmin uses OAuth token)
+            if src == "onelap":
+                if not auth_context:
+                    auth_context = login_onelap_browser(
+                        tab,
+                        cfg.onelap_username,
+                        cfg.onelap_password,
+                        non_interactive=non_interactive,
+                        state_dir=cfg.state_dir,
+                    )
+                session = build_onelap_api_session(auth_context.get("token", ""), auth_context.get("cookies", {}), session=session)
 
             # Step 2: Determine benchmark
             bench = _determine_benchmark(
@@ -603,24 +761,46 @@ def run_forward_sync(
             latest_sync_activity = bench["latest_activity"]
 
             # Step 3: Fetch (& download) activities
-            activities = fetch_activities(session, auth_context, latest_sync_activity)
-            summaries = _summarize_onelap_activities(activities)
             downloaded_files: List[str] = []
-
-            if not dry_run:
-                state = load_json_state(cfg.onelap_download_state_file)
-                storage_dir = cfg.resolved_storage_dir
-                os.makedirs(storage_dir, exist_ok=True)
-                for act in activities:
-                    fp = download_fit_file(
-                        session,
-                        act,
-                        state,
-                        storage_dir=storage_dir,
-                        state_file=cfg.onelap_download_state_file,
-                    )
-                    if fp and fp not in downloaded_files:
-                        downloaded_files.append(fp)
+            storage_dir = cfg.resolved_storage_dir
+            if src == "garmin":
+                activities = fetch_activities_garmin_api(
+                    cfg.state_dir,
+                    region=cfg.garmin_region,
+                    latest_sync_activity=latest_sync_activity,
+                )
+                summaries = _summarize_garmin_activities(activities)
+                if not dry_run:
+                    gm_state_file = get_garmin_download_state_file(cfg.state_dir, cfg.garmin_region)
+                    state = load_json_state(gm_state_file)
+                    os.makedirs(storage_dir, exist_ok=True)
+                    for act in activities:
+                        fp = download_fit_file_garmin_api(
+                            act,
+                            state,
+                            storage_dir=storage_dir,
+                            state_file=gm_state_file,
+                            state_dir=cfg.state_dir,
+                            region=cfg.garmin_region,
+                        )
+                        if fp and fp not in downloaded_files:
+                            downloaded_files.append(fp)
+            else:
+                activities = fetch_activities(session, auth_context, latest_sync_activity)
+                summaries = _summarize_onelap_activities(activities)
+                if not dry_run:
+                    state = load_json_state(cfg.onelap_download_state_file)
+                    os.makedirs(storage_dir, exist_ok=True)
+                    for act in activities:
+                        fp = download_fit_file(
+                            session,
+                            act,
+                            state,
+                            storage_dir=storage_dir,
+                            state_file=cfg.onelap_download_state_file,
+                        )
+                        if fp and fp not in downloaded_files:
+                            downloaded_files.append(fp)
 
             # Steps 4-8: Upload to targets
             upload_results: Dict[str, Any] = {}
@@ -679,6 +859,7 @@ def run_forward_sync(
 
             return {
                 "ok": uploads_ok and reverse_ok,
+                "source": src,
                 "dry_run": dry_run,
                 "targets": target_list,
                 "benchmark": {

@@ -829,3 +829,47 @@ class OneLapClient:
                 self.tab.close()
             except Exception:
                 pass
+
+
+def upload_files_to_onelap_api(
+    valid_files: List[str],
+    auth_context: Dict[str, Any],
+) -> Dict[str, Any]:
+    """Upload FIT files directly to OneLap via HTTP API using a valid token/cookies context."""
+    token = str((auth_context or {}).get("token") or "").strip()
+    if not token:
+        return {"ok": False, "success": 0, "failed": len(valid_files), "items": [], "error": "缺少 OneLap token"}
+    if not valid_files:
+        return {"ok": True, "success": 0, "failed": 0, "items": []}
+
+    session = build_onelap_api_session(token, (auth_context or {}).get("cookies") or {}, referer=f"{ONELAP_BASE_APP_URL}/analysis")
+    success = 0
+    failed = 0
+    items: List[Dict[str, Any]] = []
+    try:
+        for file_path in valid_files:
+            filename = os.path.basename(file_path)
+            try:
+                with open(file_path, "rb") as f:
+                    resp = session.post(
+                        ONELAP_UPLOAD_API,
+                        files={"jilu0": (filename, f, "application/octet-stream")},
+                        timeout=120,
+                    )
+                resp.raise_for_status()
+                data = resp.json()
+                payload = (data.get("data") or {}) if isinstance(data, dict) else {}
+                if isinstance(data, dict) and data.get("code") == 200 and int(payload.get("failed_count") or 0) == 0 and int(payload.get("success_count") or 0) > 0:
+                    success += 1
+                    items.append({"file": filename, "status": "uploaded"})
+                else:
+                    msg = data.get("message") if isinstance(data, dict) else resp.text[:200]
+                    failed += 1
+                    items.append({"file": filename, "status": "failed", "error": str(msg)})
+            except Exception as exc:
+                failed += 1
+                items.append({"file": filename, "status": "failed", "error": str(exc)})
+    finally:
+        session.close()
+
+    return {"ok": failed == 0, "success": success, "failed": failed, "items": items, "mode": "api"}

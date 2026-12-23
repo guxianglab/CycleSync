@@ -1014,6 +1014,7 @@
 
   <script>
     const state = {
+      syncSource: "onelap",
       rangeMode: "auto",
       garminRegion: "cn",
       logOffset: 0,
@@ -1070,6 +1071,22 @@
         if (view === "accounts") loadConfig();
         if (view === "doctor") loadDoctor();
         if (view === "sync") loadStatus();
+      });
+    });
+
+    // Source platform toggle
+    document.querySelectorAll("#sourceGroup .seg-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.syncSource = btn.dataset.source;
+        document.querySelectorAll("#sourceGroup .seg-btn").forEach((b) => b.classList.toggle("active", b === btn));
+        document.querySelectorAll("#syncTargets .check-chip").forEach((chip) => {
+          const isSelf = chip.dataset.target === state.syncSource;
+          chip.style.display = isSelf ? "none" : "inline-flex";
+          if (isSelf) {
+            const cb = chip.querySelector("input[type=checkbox]");
+            if (cb) cb.checked = false;
+          }
+        });
       });
     });
 
@@ -1354,6 +1371,7 @@
     async function startSyncTask(dryRun) {
       const targets = Array.from(document.querySelectorAll("#syncTargets input[type=checkbox]:checked")).map((cb) => cb.value);
       const body = {
+        source: state.syncSource,
         targets: targets.length ? targets : null,
         dry_run: dryRun,
         full: state.rangeMode === "full",

@@ -63,19 +63,21 @@ def build_parser() -> argparse.ArgumentParser:
     subparsers = parser.add_subparsers(dest="command", metavar="COMMAND")
 
     # sync
-    p_sync = subparsers.add_parser("sync", help="Run full forward sync (OneLap -> targets) and optional reverse sync")
+    p_sync = subparsers.add_parser("sync", help="Run full forward sync (OneLap or Garmin -> targets) and optional reverse sync")
     _add_common_options(p_sync, is_subparser=True)
-    p_sync.add_argument("--targets", help="Comma-separated target platforms (xoss,igpsport,giant,garmin,strava)")
+    p_sync.add_argument("--source", choices=["onelap", "garmin"], default="onelap", help="Source platform to pull activities from (default: onelap)")
+    p_sync.add_argument("--targets", help="Comma-separated target platforms (xoss,igpsport,giant,garmin,strava,onelap)")
     p_sync.add_argument("--since", help="Override benchmark timestamp (YYYY-MM-DD or YYYY-MM-DD HH:MM:SS)")
-    p_sync.add_argument("--full", action="store_true", help="Ignore benchmark and sync all OneLap activities")
+    p_sync.add_argument("--full", action="store_true", help="Ignore benchmark and sync all source activities")
     p_sync.add_argument("--dry-run", action="store_true", help="Discover benchmark & list matched activities without downloading/uploading")
     p_sync.add_argument("--with-reverse", dest="include_reverse", action="store_true", default=None, help="Force enable iGPSport -> OneLap reverse sync")
     p_sync.add_argument("--no-reverse", dest="include_reverse", action="store_false", default=None, help="Skip iGPSport -> OneLap reverse sync")
     p_sync.add_argument("--skip-verify", action="store_true", help="Skip post-upload verification")
 
     # download
-    p_dl = subparsers.add_parser("download", help="Download FIT files from OneLap only")
+    p_dl = subparsers.add_parser("download", help="Download FIT files from OneLap or Garmin only")
     _add_common_options(p_dl, is_subparser=True)
+    p_dl.add_argument("--source", choices=["onelap", "garmin"], default="onelap", help="Source platform to download from (default: onelap)")
     p_dl.add_argument("--since", help="Only download activities newer than this timestamp")
     p_dl.add_argument("--full", action="store_true", help="Download all activities ignoring local state")
     p_dl.add_argument("--output-dir", help="Override storage_dir")
@@ -367,6 +369,7 @@ def _execute_command(args: argparse.Namespace) -> tuple[str, Any]:
         targets = [args.targets] if args.targets else None
         res = run_forward_sync(
             cfg,
+            source=args.source,
             targets=targets,
             since=args.since,
             full=bool(args.full),
@@ -382,6 +385,7 @@ def _execute_command(args: argparse.Namespace) -> tuple[str, Any]:
         cfg = load_config(config_path, required=True)
         res = run_download(
             cfg,
+            source=args.source,
             since=args.since,
             full=bool(args.full),
             output_dir=args.output_dir,

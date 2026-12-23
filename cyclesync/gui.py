@@ -426,6 +426,7 @@ def _build_handler_class(config_path: str, task_manager: TaskManager):
 
                 if path == "/api/tasks/sync":
                     cfg = load_config(config_path, required=True)
+                    source = str(body.get("source") or "onelap").strip().lower()
                     targets = body.get("targets") or None
                     since = str(body.get("since") or "").strip() or None
                     full = bool(body.get("full", False))
@@ -436,6 +437,7 @@ def _build_handler_class(config_path: str, task_manager: TaskManager):
                     def _job() -> Dict[str, Any]:
                         return run_forward_sync(
                             cfg,
+                            source=source,
                             targets=targets,
                             since=since,
                             full=full,
