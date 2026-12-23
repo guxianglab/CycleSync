@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "cyclesync"
-version = "2.1.1"
+version = "2.2.0"
 description = "AI-callable CLI and MCP server for syncing cycling workouts between OneLap, XOSS, Giant, iGPSport, Garmin Connect China, and Strava."
 readme = "README.md"
 requires-python = ">=3.8"
